@@ -191,13 +191,121 @@ fn primary_artist_key(artist: &str) -> String {
         .to_lowercase()
 }
 
-/// Aday parçaları RDAMVM akustik sırasını bozmadan sanatçı çeşitliliği (MMR) ile filtreler.
+/// `text` içinde `marker` bir kelime başlangıcında geçiyor mu? Kısa işaretçiler (≤4 harf)
+/// için kelime sonu da zorunludur. Böylece "rhythm" → "thm", "muzik" → "uzi", "trap" → "rap"
+/// gibi yanlış alt-dize eşleşmeleri tür tespitini bozmaz.
+fn contains_marker(text: &str, marker: &str) -> bool {
+    let need_end = marker.chars().count() <= 4;
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(marker) {
+        let start = from + rel;
+        let end = start + marker.len();
+        let start_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let end_ok = !need_end
+            || text[end..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+        if start_ok && end_ok {
+            return true;
+        }
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GenreFamily {
+    FolkThm,
+    RapHipHop,
+    RockAlt,
+    Pop,
+    Other,
+}
+
+fn detect_genre_family(title: &str, artist: &str, album: &str) -> GenreFamily {
+    let text = format!("{title} {artist} {album}").to_lowercase();
+
+    const FOLK_MARKERS: &[&str] = &[
+        "türkü", "turku", "türküsü", "turkusu", "bağlama", "baglama", "bozlak",
+        "uzun hava", "deyiş", "deyis", "ağıt", "agit", "halay", "horon", "zeybek",
+        "oyun havası", "oyun havasi", "yöresi", "yoresi", "halk müziği", "halk muzigi",
+        "thm", "trt müzik", "trt arşiv", "neşet ertaş", "neset ertas", "aşık veysel",
+        "asik veysel", "musa eroğlu", "musa eroglu", "arif sağ", "arif sag",
+        "güler duman", "guler duman", "kıvırcık ali", "kivircik ali", "sabahat akkiraz",
+        "belkıs akkale", "belkis akkale", "izzet altınmeşe", "izzet altinmese",
+        "erdal erzincan", "cengiz özkan", "cengiz ozkan", "ender balkır", "ender balkir",
+        "tolga sağ", "tolga sag", "mahzuni şerif", "mahzuni serif", "hasret gültekin",
+        "selda bağcan", "selda bagcan", "sevcan orhan", "kubat", "yavuz bingöl",
+        "yavuz bingol", "bedia akartürk", "bülent serttaş", "ibrahim tatlıses",
+        "grup abdal", "abdal", "cem adrian &", "ahmet kaya",
+    ];
+    // Not: Ahmet Kaya / Selda Bağcan / Cem Adrian gibi sanatçılar pop/rock listelerinde sıkça
+    // karışıp ardından THM zincirini tetiklediği için yalnızca net THM/Türkü işaretçilerini kullanıyoruz.
+    let _ = FOLK_MARKERS;
+
+    const STRICT_FOLK_MARKERS: &[&str] = &[
+        "türkü", "turku", "türküsü", "turkusu", "bağlama", "baglama", "bozlak",
+        "uzun hava", "deyiş", "deyis", "ağıt", "agit", "halay", "horon", "zeybek",
+        "oyun havası", "oyun havasi", "yöresi", "yoresi", "halk müziği", "halk muzigi",
+        "thm", "trt müzik", "trt arşiv", "neşet ertaş", "neset ertas", "aşık veysel",
+        "asik veysel", "musa eroğlu", "musa eroglu", "arif sağ", "arif sag",
+        "güler duman", "guler duman", "kıvırcık ali", "kivircik ali", "sabahat akkiraz",
+        "belkıs akkale", "belkis akkale", "izzet altınmeşe", "izzet altinmese",
+        "erdal erzincan", "cengiz özkan", "cengiz ozkan", "ender balkır", "ender balkir",
+        "tolga sağ", "tolga sag", "mahzuni şerif", "mahzuni serif", "hasret gültekin",
+        "sevcan orhan", "bedia akartürk", "bedia akarturk", "orhan hakalmaz",
+        "sümer ezgü", "sumer ezgu", "celal güzelses", "hüseyin kağıt", "ankara oyun",
+        "ilahi", "mehter", "potpori",
+    ];
+    if STRICT_FOLK_MARKERS.iter().any(|m| contains_marker(&text, m)) {
+        return GenreFamily::FolkThm;
+    }
+
+    const RAP_MARKERS: &[&str] = &[
+        "uzi", "lvbel", "motive", "ezhel", "ati242", "çakal", "cakal", "reckol",
+        "batuflex", "era7capone", "blok3", "semicenk &", "ceza", "sagopa", "şehinşah",
+        "sehinsah", "hidra", "allame", "gazapizm", "ben fero", "khontkar", "stabil",
+        "rap", "drill", "trap", "hip hop", "hip-hop", "freestyle",
+    ];
+    if RAP_MARKERS.iter().any(|m| contains_marker(&text, m)) {
+        return GenreFamily::RapHipHop;
+    }
+
+    const ROCK_MARKERS: &[&str] = &[
+        "duman", "mor ve ötesi", "teoman", "adamlar", "yüzyüzeyken", "madrigal",
+        "dktt", "pilli bebek", "athena", "manga", "şebnem ferah", "sebnem ferah",
+        "hayko", "pentagram", "rock", "metal", "punk", "grunge", "alternatif",
+    ];
+    if ROCK_MARKERS.iter().any(|m| contains_marker(&text, m)) {
+        return GenreFamily::RockAlt;
+    }
+
+    if !text.trim().is_empty() {
+        return GenreFamily::Pop;
+    }
+    GenreFamily::Other
+}
+
+fn is_compatible_genre(seed_family: GenreFamily, candidate: &Track) -> bool {
+    let cand_family = detect_genre_family(&candidate.title, &candidate.artist, &candidate.album);
+    match seed_family {
+        GenreFamily::FolkThm => cand_family == GenreFamily::FolkThm,
+        GenreFamily::RapHipHop => cand_family != GenreFamily::FolkThm,
+        GenreFamily::RockAlt => cand_family != GenreFamily::FolkThm,
+        GenreFamily::Pop | GenreFamily::Other => cand_family != GenreFamily::FolkThm,
+    }
+}
+
+/// Aday parçaları RDAMVM akustik sırasını bozmadan tür uyumu ve sanatçı çeşitliliği (MMR) ile filtreler.
 fn filter_and_diversify(
     seed_id: &str,
     seed_title: &str,
+    seed_family: GenreFamily,
     exclude_ids: &[String],
     primary_radio: Vec<Track>,
     secondary_radio: Vec<Track>,
+    artist_search_pool: Vec<Track>,
 ) -> Vec<Track> {
     let seed_title_norm = normalize_title_key(seed_title);
 
@@ -219,8 +327,15 @@ fn filter_and_diversify(
         }
     }
 
+    // Birincil RDAMVM'nin yalnızca ilk 18 parçası akustik olarak sıkı bağlıdır;
+    // sonrası YouTube'un genel popülerlik kaymasına (THM/türkü vb.) açık olduğu için sınırlanır.
     let mut pool = Vec::new();
-    for t in primary_radio.into_iter().chain(secondary_radio) {
+    for t in primary_radio
+        .into_iter()
+        .take(18)
+        .chain(secondary_radio.into_iter().take(15))
+        .chain(artist_search_pool.into_iter().take(20))
+    {
         let t_norm = normalize_title_key(&t.title);
         if t.id.is_empty() || !seen_ids.insert(t.id.clone()) || !seen_titles.insert(t_norm) {
             continue;
@@ -228,38 +343,50 @@ fn filter_and_diversify(
         if t.duration_sec > 0 && (t.duration_sec < 45 || t.duration_sec > 540) {
             continue;
         }
+        if !is_compatible_genre(seed_family, &t) {
+            continue;
+        }
         pool.push(t);
     }
 
     // RDAMVM sırasını koruyarak aynı sanatçının arka arkaya gelmesini ve 2'den fazla tekrar etmesini önle
+    // `artist_counts` hem sonuca alınanları hem ertelenenleri sayar; böylece bir sanatçı toplamda
+    // en fazla 3 kez yer alır (önceden ertelenenler sayılmadığı için sınırsız birikebiliyordu).
     let mut artist_counts: HashMap<String, usize> = HashMap::new();
+    let mut accepted_counts: HashMap<String, usize> = HashMap::new();
     let mut result: Vec<Track> = Vec::with_capacity(30);
     let mut deferred: Vec<Track> = Vec::new();
 
     for t in pool {
         let a_key = primary_artist_key(&t.artist);
-        let count = *artist_counts.get(&a_key).unwrap_or(&0);
+        let total = *artist_counts.get(&a_key).unwrap_or(&0);
+        let accepted = *accepted_counts.get(&a_key).unwrap_or(&0);
         let same_as_last = result
             .last()
             .map(|last| primary_artist_key(&last.artist) == a_key)
             .unwrap_or(false);
 
-        if count < 2 && !same_as_last {
-            *artist_counts.entry(a_key).or_insert(0) += 1;
+        if accepted < 2 && !same_as_last {
+            *artist_counts.entry(a_key.clone()).or_insert(0) += 1;
+            *accepted_counts.entry(a_key).or_insert(0) += 1;
             result.push(t);
             if result.len() >= 30 {
                 break;
             }
-        } else if count < 3 {
+        } else if total < 3 {
+            *artist_counts.entry(a_key).or_insert(0) += 1;
             deferred.push(t);
         }
     }
 
-    for t in deferred {
-        if result.len() >= 30 {
-            break;
-        }
-        result.push(t);
+    // Ertelenenleri eklerken de aynı sanatçının art arda gelmesinden kaçın
+    while result.len() < 30 && !deferred.is_empty() {
+        let last_key = result.last().map(|l| primary_artist_key(&l.artist));
+        let idx = deferred
+            .iter()
+            .position(|t| Some(primary_artist_key(&t.artist)) != last_key)
+            .unwrap_or(0);
+        result.push(deferred.remove(idx));
     }
 
     result
@@ -313,23 +440,33 @@ pub async fn recommend_similar(
         Vec::new()
     };
 
-    let ranked = filter_and_diversify(
-        &resolved_vid,
-        seed_title,
-        exclude_ids,
-        primary_radio,
-        secondary_radio,
-    );
-
-    if ranked.is_empty() {
-        return Err("Bu parça için benzer şarkı bulunamadı.".into());
-    }
-
     let clean_artist = seed_artist
         .split([',', '&', '•'])
         .next()
         .unwrap_or(seed_artist)
         .trim();
+
+    // 4. Tohumun tür ailesini belirle ve aynı sanatçıdan ek aday havuzu çek
+    let seed_family = detect_genre_family(seed_title, seed_artist, "");
+    let artist_search_pool = if !clean_artist.is_empty() {
+        search(clean_artist).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let ranked = filter_and_diversify(
+        &resolved_vid,
+        seed_title,
+        seed_family,
+        exclude_ids,
+        primary_radio,
+        secondary_radio,
+        artist_search_pool,
+    );
+
+    if ranked.is_empty() {
+        return Err("Bu parça için benzer şarkı bulunamadı.".into());
+    }
     let detected_genre = if !clean_artist.is_empty() {
         format!("{clean_artist} Radyosu")
     } else {
@@ -417,5 +554,38 @@ fn upscale_thumbnail(url: &str) -> String {
             format!("{}=w544-h544-l90-rj", &url[..pos])
         }
         _ => url.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genre_markers_respect_word_boundaries() {
+        assert_eq!(detect_genre_family("Rhythm Of The Night", "Corona", ""), GenreFamily::Pop);
+        assert_eq!(detect_genre_family("Muzik", "Biri", ""), GenreFamily::Pop);
+        assert_eq!(detect_genre_family("Neşet Ertaş Türküleri", "", ""), GenreFamily::FolkThm);
+        assert_eq!(detect_genre_family("Rap Sözler", "X", ""), GenreFamily::RapHipHop);
+        assert_eq!(detect_genre_family("Song", "Uzi", ""), GenreFamily::RapHipHop);
+    }
+
+    fn t(id: &str, artist: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: format!("title {id}"),
+            artist: artist.into(),
+            album: String::new(),
+            duration: String::new(),
+            duration_sec: 200,
+            thumbnail: String::new(),
+        }
+    }
+
+    #[test]
+    fn diversify_caps_artist_at_three() {
+        let pool: Vec<Track> = (0..10).map(|i| t(&format!("a{i}"), "Same")).collect();
+        let out = filter_and_diversify("", "", GenreFamily::Pop, &[], pool, vec![], vec![]);
+        assert_eq!(out.len(), 3);
     }
 }

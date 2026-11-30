@@ -33,8 +33,14 @@ fn read_frame(file: &mut File) -> Result<(u32, Vec<u8>), String> {
     file.read_exact(&mut header).map_err(|e| e.to_string())?;
     let opcode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
     let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    let mut buf = vec![0u8; len.min(65536)];
+    let keep = len.min(65536);
+    let mut buf = vec![0u8; keep];
     file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+    // Fazla kalan baytları da tüket; aksi halde bir sonraki çerçeve başlığı yanlış okunur
+    if len > keep {
+        std::io::copy(&mut (&mut *file).take((len - keep) as u64), &mut std::io::sink())
+            .map_err(|e| e.to_string())?;
+    }
     Ok((opcode, buf))
 }
 
@@ -51,7 +57,10 @@ fn connect_and_handshake() -> Result<File, String> {
                 "v": 1,
                 "client_id": client_id
             });
-            if write_frame(&mut file, 0, &handshake).is_ok() && read_frame(&mut file).is_ok() {
+            // Discord geçersiz istemcide CLOSE (opcode 2) döner; yalnızca FRAME (1) başarılı el sıkışmadır
+            if write_frame(&mut file, 0, &handshake).is_ok()
+                && matches!(read_frame(&mut file), Ok((1, _)))
+            {
                 return Ok(file);
             }
         }
@@ -60,14 +69,14 @@ fn connect_and_handshake() -> Result<File, String> {
 }
 
 fn send_activity_payload(payload: &Value) -> Result<(), String> {
-    let mut guard = pipe_store().lock().unwrap();
+    let mut guard = pipe_store().lock().unwrap_or_else(|p| p.into_inner());
 
     if guard.is_none() {
         *guard = Some(connect_and_handshake()?);
     }
 
     if let Some(file) = guard.as_mut() {
-        if write_frame(file, 1, payload).is_ok() && read_frame(file).is_ok() {
+        if write_frame(file, 1, payload).is_ok() && matches!(read_frame(file), Ok((1, _))) {
             return Ok(());
         }
     }
