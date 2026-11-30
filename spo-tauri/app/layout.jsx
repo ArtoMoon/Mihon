@@ -1,4 +1,18 @@
+import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin", "latin-ext"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata = {
   title: "Mihon",
@@ -7,11 +21,10 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="tr" className="dark">
-      <body className="bg-[#09090B] text-zinc-100 antialiased selection:bg-[#F06B3C]/30 selection:text-white">
+    <html lang="tr" className={`dark ${inter.variable} ${spaceGrotesk.variable}`}>
+      <body className="font-sans bg-[#09070f] text-[#f6f4fb] antialiased selection:bg-[#a78bfa]/30 selection:text-white">
         {children}
       </body>
     </html>
   );
 }
-
