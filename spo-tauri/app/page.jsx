@@ -48,6 +48,7 @@ import {
   Home,
   Bookmark,
   MoreHorizontal,
+  AudioLines,
 } from "lucide-react";
 
 // ============================================================================
@@ -1836,20 +1837,11 @@ export default function HeliosApp() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden flex flex-col bg-[#09070f] text-[#f6f4fb] select-none">
-      {/* Çok hafif, göz yormayan tek ortam ışığı */}
-      <div
-        className="pointer-events-none fixed inset-0 z-0"
-        style={{
-          background:
-            "radial-gradient(60% 45% at 25% 0%, rgba(139, 92, 246, 0.12), transparent 70%), radial-gradient(45% 45% at 85% 100%, rgba(167, 139, 250, 0.08), transparent 70%)",
-        }}
-      />
-
       {/* ===== ANA ALAN: SOL SADE MENÜ + FERAH ORTA SAHNE (SAĞ PANEL YOK) ===== */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
         {/* 1. SOL SADE KENAR ÇUBUĞU */}
         {isLeftSidebarOpen ? (
-          <aside className="w-60 shrink-0 bg-[#110d1b]/75 border-r border-white/[0.065] backdrop-blur-2xl flex flex-col justify-between p-4">
+          <aside className="w-60 shrink-0 bg-[#09070f] border-r border-white/[0.07] flex flex-col justify-between px-4 pt-6 pb-4">
             <div className="flex flex-col flex-1 min-h-0">
               {/* Marka & Sürüm */}
               <div
@@ -1857,12 +1849,12 @@ export default function HeliosApp() {
                 className="flex items-center justify-between px-2 pb-6"
               >
                 <div data-tauri-drag-region className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#c4b5fd] to-[#7c3aed] flex items-center justify-center text-[#09070f] font-extrabold text-xs">
-                    M
+                  <div className="w-[30px] h-[30px] rounded-[9px] bg-[#a78bfa] flex items-center justify-center text-[#120c1f]">
+                    <AudioLines size={16} strokeWidth={2.6} />
                   </div>
                   <span
                     data-tauri-drag-region
-                    className="text-sm font-bold tracking-[0.12em] uppercase text-[#f6f4fb]"
+                    className="font-display text-xl font-bold tracking-tight text-[#f6f4fb]"
                   >
                     Mihon
                   </span>
@@ -1906,7 +1898,7 @@ export default function HeliosApp() {
                     setPlaylistFilter("");
                     setActiveView("home");
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-[13px] transition-all ${
+                  className={`w-full flex items-center gap-3 px-3 h-11 rounded-[10px] text-sm transition-all ${
                     activeView === "home"
                       ? "bg-[#a78bfa]/15 text-white font-semibold"
                       : "text-[#9890ad] hover:text-white hover:bg-white/[0.04] font-medium"
@@ -1921,7 +1913,7 @@ export default function HeliosApp() {
 
                 <button
                   onClick={(e) => openSimilarRecommendations(currentTrack, e)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[10px] text-[13px] transition-all ${
+                  className={`w-full flex items-center justify-between px-3 h-11 rounded-[10px] text-sm transition-all ${
                     activeView === "recommendations"
                       ? "bg-[#a78bfa]/15 text-white font-semibold"
                       : "text-[#9890ad] hover:text-white hover:bg-white/[0.04] font-medium"
@@ -1943,7 +1935,7 @@ export default function HeliosApp() {
 
                 <button
                   onClick={() => setActiveView("liked")}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[10px] text-[13px] transition-all ${
+                  className={`w-full flex items-center justify-between px-3 h-11 rounded-[10px] text-sm transition-all ${
                     activeView === "liked"
                       ? "bg-[#a78bfa]/15 text-white font-semibold"
                       : "text-[#9890ad] hover:text-white hover:bg-white/[0.04] font-medium"
@@ -1957,7 +1949,7 @@ export default function HeliosApp() {
                     <span>Beğenilenler</span>
                   </span>
                   {likedTracks.length > 0 && (
-                    <span className="text-[11px] text-[#5e5773]">
+                    <span className="text-[11px] text-[#8f88a6]">
                       {likedTracks.length}
                     </span>
                   )}
@@ -1965,7 +1957,7 @@ export default function HeliosApp() {
 
                 <button
                   onClick={() => setActiveView("recent")}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[10px] text-[13px] transition-all ${
+                  className={`w-full flex items-center justify-between px-3 h-11 rounded-[10px] text-sm transition-all ${
                     activeView === "recent"
                       ? "bg-[#a78bfa]/15 text-white font-semibold"
                       : "text-[#9890ad] hover:text-white hover:bg-white/[0.04] font-medium"
@@ -1979,7 +1971,7 @@ export default function HeliosApp() {
                     <span>Geçmiş</span>
                   </span>
                   {recentTracks.length > 0 && (
-                    <span className="text-[11px] text-[#5e5773]">
+                    <span className="text-[11px] text-[#8f88a6]">
                       {recentTracks.length}
                     </span>
                   )}
@@ -1987,7 +1979,7 @@ export default function HeliosApp() {
 
                 <button
                   onClick={() => setActiveView("playlists")}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[10px] text-[13px] transition-all ${
+                  className={`w-full flex items-center justify-between px-3 h-11 rounded-[10px] text-sm transition-all ${
                     activeView === "playlists"
                       ? "bg-[#a78bfa]/15 text-white font-semibold"
                       : "text-[#9890ad] hover:text-white hover:bg-white/[0.04] font-medium"
@@ -2002,7 +1994,7 @@ export default function HeliosApp() {
                     />
                     <span>Çalma Listeleri</span>
                   </span>
-                  <span className="text-[11px] text-[#5e5773]">
+                  <span className="text-[11px] text-[#8f88a6]">
                     {customPlaylists.length}
                   </span>
                 </button>
@@ -2012,7 +2004,7 @@ export default function HeliosApp() {
 
               {/* Listelerim */}
               <div className="flex items-center justify-between px-2.5 pb-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5e5773]">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8f88a6]">
                   Listelerim
                 </span>
                 <div className="flex items-center gap-1">
@@ -2070,7 +2062,7 @@ export default function HeliosApp() {
                       >
                         <span className="truncate pr-2">{pl.name}</span>
                         <div className="flex items-center gap-1 shrink-0">
-                          <span className="text-[11px] text-[#5e5773] group-hover:hidden">
+                          <span className="text-[11px] text-[#8f88a6] group-hover:hidden">
                             {pl.tracks.length}
                           </span>
                           <button
@@ -2141,7 +2133,7 @@ export default function HeliosApp() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between px-0.5 text-[11px] text-[#5e5773]">
+              <div className="flex items-center justify-between px-0.5 text-[11px] text-[#8f88a6]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2175,7 +2167,7 @@ export default function HeliosApp() {
                   <button
                     type="button"
                     onClick={() => setIsResetModalOpen(true)}
-                    className="text-[#5e5773] hover:text-rose-400 transition-colors"
+                    className="text-[#8f88a6] hover:text-rose-400 transition-colors"
                     title="Tüm Verileri ve Önbelleği Temizle"
                   >
                     <Trash2 size={12} />
@@ -2226,7 +2218,7 @@ export default function HeliosApp() {
                   if (!e.target.value.trim()) setHasSearched(false);
                 }}
                 placeholder="Şarkı, sanatçı veya albüm ara..."
-                className="w-full bg-transparent text-[13px] text-[#f6f4fb] placeholder:text-[#5e5773] focus:outline-none"
+                className="w-full bg-transparent text-[13px] text-[#f6f4fb] placeholder:text-[#8f88a6] focus:outline-none"
               />
               {searchQuery ? (
                 <button
@@ -2240,7 +2232,7 @@ export default function HeliosApp() {
                   <X size={13} />
                 </button>
               ) : (
-                <span className="text-[10px] text-[#5e5773] px-1.5 py-0.5 rounded border border-white/[0.065] shrink-0">
+                <span className="text-[10px] text-[#8f88a6] px-1.5 py-0.5 rounded border border-white/[0.065] shrink-0">
                   Ctrl K
                 </span>
               )}
@@ -2301,7 +2293,7 @@ export default function HeliosApp() {
           {/* Kaydırılabilir İçerik */}
           <div
             ref={mainScrollRef}
-            className="flex-1 overflow-y-auto px-8 pt-2 pb-8 space-y-7"
+            className="flex-1 overflow-y-auto px-8 lg:px-12 pt-4 pb-10 space-y-10"
           >
             {/* SANATÇI SAYFASI */}
             {activeView === "artist" && (
@@ -2324,7 +2316,7 @@ export default function HeliosApp() {
                         ← Geri
                       </button>
                     </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-white mt-0.5">
+                    <h1 className="font-display tracking-tight text-2xl font-bold tracking-tight text-white mt-0.5">
                       {selectedArtistName}
                     </h1>
                     <p className="text-xs text-[#9890ad] mt-0.5">
@@ -2350,7 +2342,7 @@ export default function HeliosApp() {
                     <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#a78bfa]">
                       Akıllı AI Radyo • {recommendationMeta?.detected_genre || "Benzer Akış"}
                     </span>
-                    <h1 className="text-xl font-bold text-white truncate mt-0.5">
+                    <h1 className="font-display tracking-tight text-xl font-bold text-white truncate mt-0.5">
                       “{recommendationMeta?.seed_title || "Seçili Parça"}” Benzerleri
                     </h1>
                   </div>
@@ -2434,7 +2426,7 @@ export default function HeliosApp() {
                           ← Listelerime Dön
                         </button>
                       </div>
-                      <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white truncate">
+                      <h1 className="font-display tracking-tight text-2xl sm:text-3xl font-bold tracking-tight text-white truncate">
                         {activePlaylistObj.name}
                       </h1>
                       <p className="text-xs text-[#9890ad]">
@@ -2512,7 +2504,7 @@ export default function HeliosApp() {
                       value={playlistFilter}
                       onChange={(e) => setPlaylistFilter(e.target.value)}
                       placeholder="Bu listede ara..."
-                      className="w-full bg-transparent text-xs text-white placeholder:text-[#5e5773] focus:outline-none"
+                      className="w-full bg-transparent text-xs text-white placeholder:text-[#8f88a6] focus:outline-none"
                     />
                     {playlistFilter && (
                       <button
@@ -2532,11 +2524,26 @@ export default function HeliosApp() {
             {activeView === "home" && !hasSearched && (
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-bold tracking-tight text-white">
-                      Listelerim
+                  <div className="flex flex-col gap-2">
+                    <p
+                      suppressHydrationWarning
+                      className="text-sm text-[#a39cb8]"
+                    >
+                      {new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}
+                    </p>
+                    <h1
+                      suppressHydrationWarning
+                      className="font-display text-[44px] lg:text-[56px] leading-none font-semibold tracking-[-0.035em] text-white"
+                    >
+                      {(() => {
+                        const h = new Date().getHours();
+                        if (h < 6) return "İyi geceler.";
+                        if (h < 12) return "Günaydın.";
+                        if (h < 18) return "İyi günler.";
+                        return "İyi akşamlar.";
+                      })()}
                     </h1>
-                    <p className="text-xs text-[#5e5773] mt-0.5">
+                    <p className="text-sm text-[#a39cb8] mt-2">
                       {nonEmptyPlaylists.length} çalma listesi
                     </p>
                   </div>
@@ -2564,7 +2571,7 @@ export default function HeliosApp() {
 
                 {nonEmptyPlaylists.length === 0 ? (
                   <div className="py-12 text-center rounded-2xl border border-dashed border-white/10">
-                    <ListMusic size={30} className="mx-auto text-[#5e5773] mb-2" />
+                    <ListMusic size={30} className="mx-auto text-[#8f88a6] mb-2" />
                     <p className="text-sm text-[#9890ad]">
                       Henüz dolu bir çalma listen yok. Spotify&apos;dan aktarabilir veya yeni liste oluşturabilirsin.
                     </p>
@@ -2579,16 +2586,16 @@ export default function HeliosApp() {
                           setSelectedPlaylistId(pl.id);
                           setActiveView("playlist-detail");
                         }}
-                        className="group p-3.5 rounded-2xl bg-[#110d1b] hover:bg-[#171224] border border-white/[0.065] hover:border-[#a78bfa]/30 cursor-pointer transition-all"
+                        className="group cursor-pointer"
                       >
-                        <div className="relative aspect-square mb-3">
+                        <div className="relative aspect-square mb-3 rounded-2xl overflow-hidden ring-1 ring-white/[0.06] group-hover:ring-[#a78bfa]/40 transition-all">
                           <TrackArtwork
                             track={
                               pl.cover
                                 ? { thumbnail: pl.cover, title: pl.name }
                                 : pl.tracks[0]
                             }
-                            className="w-full h-full rounded-xl"
+                            className="w-full h-full rounded-2xl"
                             iconSize={32}
                           />
                           <button
@@ -2606,7 +2613,7 @@ export default function HeliosApp() {
                         <p className="text-sm font-semibold text-white truncate">
                           {pl.name}
                         </p>
-                        <p className="text-xs text-[#5e5773] mt-0.5">
+                        <p className="text-xs text-[#8f88a6] mt-0.5">
                           {pl.tracks.length} şarkı
                         </p>
                       </div>
@@ -2620,7 +2627,7 @@ export default function HeliosApp() {
             {activeView === "playlists" && (
               <section className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h1 className="text-xl font-bold text-white">Çalma Listelerim</h1>
+                  <h1 className="font-display tracking-tight text-xl font-bold text-white">Çalma Listelerim</h1>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setIsSpotifyModalOpen(true)}
@@ -2645,7 +2652,7 @@ export default function HeliosApp() {
 
                 {customPlaylists.length === 0 ? (
                   <div className="py-16 text-center rounded-2xl border border-dashed border-white/10">
-                    <ListMusic size={34} className="mx-auto text-[#5e5773] mb-3" />
+                    <ListMusic size={34} className="mx-auto text-[#8f88a6] mb-3" />
                     <p className="text-sm font-medium text-[#9890ad]">
                       Henüz çalma listen yok
                     </p>
@@ -2660,16 +2667,16 @@ export default function HeliosApp() {
                           setSelectedPlaylistId(pl.id);
                           setActiveView("playlist-detail");
                         }}
-                        className="group p-3.5 rounded-2xl bg-[#110d1b] hover:bg-[#171224] border border-white/[0.065] cursor-pointer transition-all"
+                        className="group cursor-pointer"
                       >
-                        <div className="relative aspect-square mb-3">
+                        <div className="relative aspect-square mb-3 rounded-2xl overflow-hidden ring-1 ring-white/[0.06] group-hover:ring-[#a78bfa]/40 transition-all">
                           <TrackArtwork
                             track={
                               pl.cover
                                 ? { thumbnail: pl.cover, title: pl.name }
                                 : pl.tracks[0]
                             }
-                            className="w-full h-full rounded-xl"
+                            className="w-full h-full rounded-2xl"
                             iconSize={32}
                           />
                           <button
@@ -2686,7 +2693,7 @@ export default function HeliosApp() {
                         <p className="text-sm font-semibold text-white truncate">
                           {pl.name}
                         </p>
-                        <p className="text-xs text-[#5e5773] mt-0.5">
+                        <p className="text-xs text-[#8f88a6] mt-0.5">
                           {pl.tracks.length} parça
                         </p>
                       </div>
@@ -2705,7 +2712,7 @@ export default function HeliosApp() {
                 >
                   <div className="max-w-3xl mx-auto space-y-6">
                     {!currentTrack ? (
-                      <div className="py-24 text-center text-[#5e5773]">
+                      <div className="py-24 text-center text-[#8f88a6]">
                         <MicVocal size={34} className="mx-auto mb-3 opacity-50" />
                         <p className="text-sm font-medium">Şarkı seçilmedi</p>
                       </div>
@@ -2736,7 +2743,7 @@ export default function HeliosApp() {
                         {lyricsData.plain}
                       </div>
                     ) : (
-                      <div className="py-24 text-center text-[#5e5773]">
+                      <div className="py-24 text-center text-[#8f88a6]">
                         <p className="text-sm font-medium">
                           {lyricsData.error || "Söz bulunamadı"}
                         </p>
@@ -2786,7 +2793,7 @@ export default function HeliosApp() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-xs text-[#5e5773]">
+                    <span className="text-xs text-[#8f88a6]">
                       {visibleTrackList.length} parça
                     </span>
                     <button
@@ -2813,7 +2820,7 @@ export default function HeliosApp() {
                   <TrackSkeletonList count={8} />
                 ) : visibleTrackList.length === 0 ? (
                   <div className="py-16 text-center rounded-2xl border border-white/[0.05]">
-                    <Music2 size={32} className="mx-auto text-[#5e5773] mb-2" />
+                    <Music2 size={32} className="mx-auto text-[#8f88a6] mb-2" />
                     <p className="text-sm text-[#9890ad]">
                       {playlistFilter.trim()
                         ? "Bu aramayla eşleşen şarkı yok"
@@ -2864,7 +2871,7 @@ export default function HeliosApp() {
                               <>
                                 <span
                                   className={`text-xs tabular-nums group-hover:hidden ${
-                                    isCurrent ? "text-[#a78bfa] font-semibold" : "text-[#5e5773]"
+                                    isCurrent ? "text-[#a78bfa] font-semibold" : "text-[#8f88a6]"
                                   }`}
                                 >
                                   {idx + 1}
@@ -2902,7 +2909,7 @@ export default function HeliosApp() {
                                       {art}
                                     </button>
                                     {aIdx < arr.length - 1 && (
-                                      <span className="text-[#5e5773]">•</span>
+                                      <span className="text-[#8f88a6]">•</span>
                                     )}
                                   </React.Fragment>
                                 )
@@ -2910,7 +2917,7 @@ export default function HeliosApp() {
                             </div>
                           </div>
 
-                          <div className="hidden md:block w-44 text-xs text-[#5e5773] truncate">
+                          <div className="hidden md:block w-44 text-xs text-[#8f88a6] truncate">
                             {track.album}
                           </div>
 
@@ -2966,7 +2973,7 @@ export default function HeliosApp() {
                               )}
                           </div>
 
-                          <div className="w-11 text-right text-xs text-[#5e5773] tabular-nums">
+                          <div className="w-11 text-right text-xs text-[#8f88a6] tabular-nums">
                             {track.duration || "0:00"}
                           </div>
                         </div>
@@ -2981,7 +2988,7 @@ export default function HeliosApp() {
       </div>
 
       {/* ===== MİNİMAL ALT OYNATICI ÇUBUĞU ===== */}
-      <footer className="relative z-20 h-[82px] px-6 bg-[#0e0a17]/95 border-t border-white/[0.065] backdrop-blur-2xl grid grid-cols-3 items-center gap-5 shrink-0">
+      <footer className="relative z-20 h-[92px] px-7 bg-[#0c0914]/95 border-t border-white/[0.07] backdrop-blur-2xl grid grid-cols-3 items-center gap-6 shrink-0">
         {/* Sol: Çalan Parça */}
         <div className="flex items-center gap-3.5 min-w-0">
           <TrackArtwork
@@ -3009,7 +3016,7 @@ export default function HeliosApp() {
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-[#5e5773] truncate mt-0.5">
+              <p className="text-xs text-[#8f88a6] truncate mt-0.5">
                 Bir parça seçin
               </p>
             )}
@@ -3042,8 +3049,8 @@ export default function HeliosApp() {
         </div>
 
         {/* Orta: Kontroller & İnce Seekbar */}
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-5">
             <button
               onClick={() => {
                 setShuffle((s) => !s);
@@ -3067,15 +3074,15 @@ export default function HeliosApp() {
 
             <button
               onClick={togglePlayPause}
-              className="w-9 h-9 rounded-full bg-[#f6f4fb] hover:bg-[#e9d5ff] text-[#09070f] flex items-center justify-center hover:scale-105 active:scale-95 transition-all"
+              className="w-12 h-12 rounded-full bg-[#f6f4fb] hover:bg-[#e9d5ff] text-[#120c1f] flex items-center justify-center hover:scale-105 active:scale-95 transition-all"
               title="Oynat / Duraklat"
             >
               {isTrackLoading ? (
-                <Loader2 size={16} className="animate-spin" />
+                <Loader2 size={18} className="animate-spin" />
               ) : isPlaying ? (
-                <Pause size={16} className="fill-current" />
+                <Pause size={18} className="fill-current" />
               ) : (
-                <Play size={16} className="fill-current ml-0.5" />
+                <Play size={18} className="fill-current ml-0.5" />
               )}
             </button>
 
@@ -3109,7 +3116,7 @@ export default function HeliosApp() {
           </div>
 
           <div className="w-full max-w-lg flex items-center gap-2.5">
-            <span className="text-[11px] text-[#5e5773] tabular-nums w-8 text-right">
+            <span className="text-[11px] text-[#8f88a6] tabular-nums w-8 text-right">
               {formatTime(displayedTime)}
             </span>
             <input
@@ -3139,7 +3146,7 @@ export default function HeliosApp() {
               style={{ "--progress": `${seekPercent}%` }}
               className="helios-slider flex-1"
             />
-            <span className="text-[11px] text-[#5e5773] tabular-nums w-8">
+            <span className="text-[11px] text-[#8f88a6] tabular-nums w-8">
               {formatTime(effectiveDuration)}
             </span>
           </div>
@@ -3235,10 +3242,10 @@ export default function HeliosApp() {
             className="relative z-10 flex items-center justify-between"
           >
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#c4b5fd] to-[#7c3aed] flex items-center justify-center text-[#09070f] font-extrabold text-xs">
-                M
+              <div className="w-[30px] h-[30px] rounded-[9px] bg-[#a78bfa] flex items-center justify-center text-[#120c1f]">
+                <AudioLines size={16} strokeWidth={2.6} />
               </div>
-              <span className="text-sm font-bold tracking-[0.12em] uppercase text-white">
+              <span className="font-display text-xl font-bold tracking-tight text-white">
                 Mihon
               </span>
             </div>
@@ -3262,7 +3269,7 @@ export default function HeliosApp() {
                   iconSize={64}
                 />
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-5 truncate max-w-sm">
+              <h1 className="font-display tracking-tight text-2xl sm:text-3xl font-bold tracking-tight text-white mt-5 truncate max-w-sm">
                 {currentTrack ? currentTrack.title : "Mihon"}
               </h1>
               <p className="text-sm text-[#9890ad] mt-1 truncate max-w-sm">
@@ -3275,7 +3282,7 @@ export default function HeliosApp() {
               className="lg:col-span-7 max-h-[55vh] overflow-y-auto no-scrollbar space-y-5 pr-3"
             >
               {!currentTrack ? (
-                <p className="text-base text-[#5e5773]">Şarkı seçilmedi</p>
+                <p className="text-base text-[#8f88a6]">Şarkı seçilmedi</p>
               ) : lyricsData.loading ? (
                 <Loader2 size={28} className="animate-spin text-[#a78bfa]" />
               ) : lyricsData.synced.length > 0 ? (
@@ -3301,7 +3308,7 @@ export default function HeliosApp() {
                   {lyricsData.plain}
                 </div>
               ) : (
-                <p className="text-base text-[#5e5773]">
+                <p className="text-base text-[#8f88a6]">
                   {lyricsData.error || "Söz bulunamadı"}
                 </p>
               )}
