@@ -118,6 +118,12 @@ async fn ensure_managed_ytdlp(cache_dir: &Path) -> Result<PathBuf, String> {
         .await
         .map_err(|e| format!("Ses motoru yazılamadı: {e}"))?;
 
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    }
+
     tokio::fs::rename(&tmp, &target)
         .await
         .map_err(|e| format!("Ses motoru taşınamadı: {e}"))?;
@@ -227,9 +233,12 @@ fn touch_file(path: &Path) {
 }
 
 /// Akıllı LRU (En Eski Kullanılanları ve Dev Video Dosyalarını Otomatik Temizleyen) Önbellek Yöneticisi
-/// Maksimum 350 MB sınırını korur ve eskiden kalma >3.5 MB video/yüksek boyutlu dosyaları otomatik temizler.
+/// Maksimum 350 MB sınırını korur ve eskiden kalma dev video dosyalarını otomatik temizler.
 const MAX_CACHE_BYTES: u64 = 350 * 1024 * 1024; // 350 MB tavan sınır
-const OVERSIZED_FILE_BYTES: u64 = 3_500_000; // 3.5 MB üstü eski video/yüksek bitrate dosyaları
+// Not: 9 dakikalık bir parça ~70 kbps'de bile ~4.7 MB, `ba` yedeğinde (~160 kbps) ~11 MB tutar.
+// Eşik bu yüzden yalnızca gerçek video dosyalarını yakalayacak kadar yüksek tutulur; aksi halde
+// uzun şarkılar her önbellek taramasında silinip tekrar tekrar indiriliyordu.
+const OVERSIZED_FILE_BYTES: u64 = 25 * 1024 * 1024; // 25 MB üstü eski video dosyaları
 
 pub fn enforce_cache_limit(dir: &Path, keep_id: Option<&str>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -285,7 +294,7 @@ pub fn enforce_cache_limit(dir: &Path, keep_id: Option<&str>) {
             || is_active;
 
         let len = meta.len();
-        // Aktif olmayan yarım kalmış (.part/.ytdl) veya eski dev video (>3.5 MB) dosyalarını temizle
+        // Aktif olmayan yarım kalmış (.part/.ytdl) veya eski dev video dosyalarını temizle
         if !is_kept
             && (len > OVERSIZED_FILE_BYTES
                 || name.ends_with(".part")
@@ -374,6 +383,10 @@ pub async fn ensure_audio(cache_dir: &Path, id: &str) -> Result<PathBuf, String>
     }
 
     let _guard = InflightGuard(id.to_string());
+    // İlk kontrol ile indirme slotunu almamız arasında başka bir görev indirmeyi bitirmiş olabilir
+    if let Some(p) = find_cached(cache_dir, id) {
+        return Ok(p);
+    }
     download_audio_inner(cache_dir, id).await
 }
 

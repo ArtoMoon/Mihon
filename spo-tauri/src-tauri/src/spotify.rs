@@ -34,10 +34,9 @@ fn http_client() -> reqwest::Client {
 
 /// URL veya metinden Spotify Playlist ID'sini ayıklar.
 fn extract_playlist_id(input: &str) -> Option<String> {
+    // Not: Eski biçimli `open.spotify.com/user/{u}/playlist/{id}` linkleri de bir çalma listesidir,
+    // bu yüzden önce "playlist/" aranır; profil kontrolü yalnızca çıplak ID durumunda yapılır.
     let trimmed = input.trim();
-    if trimmed.contains("user/") || trimmed.contains("spotify:user:") {
-        return None;
-    }
     if let Some(idx) = trimmed.find("playlist/") {
         let after = &trimmed[idx + "playlist/".len()..];
         let id: String = after
@@ -48,8 +47,9 @@ fn extract_playlist_id(input: &str) -> Option<String> {
             return Some(id);
         }
     }
-    if let Some(idx) = trimmed.find("spotify:playlist:") {
-        let after = &trimmed[idx + "spotify:playlist:".len()..];
+    // `spotify:playlist:{id}` ve eski `spotify:user:{u}:playlist:{id}` URI'lerinin ikisini de yakalar
+    if let Some(idx) = trimmed.find(":playlist:") {
+        let after = &trimmed[idx + ":playlist:".len()..];
         let id: String = after
             .chars()
             .take_while(|c| c.is_ascii_alphanumeric())
@@ -471,4 +471,18 @@ pub async fn import_from_spotify(input: &str) -> Result<Vec<ImportedPlaylist>, S
     }
 
     Err("Geçerli bir Spotify liste bağlantısı (open.spotify.com/playlist/...) veya profil linki (open.spotify.com/user/...) girin.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_user_playlist_links_are_playlists() {
+        let id = "37i9dQZF1DXcBWIGoYBM5M";
+        assert_eq!(extract_playlist_id(&format!("https://open.spotify.com/user/bob/playlist/{id}?si=1")).as_deref(), Some(id));
+        assert_eq!(extract_playlist_id(&format!("spotify:user:bob:playlist:{id}")).as_deref(), Some(id));
+        assert_eq!(extract_playlist_id(&format!("spotify:playlist:{id}")).as_deref(), Some(id));
+        assert_eq!(extract_playlist_id("https://open.spotify.com/user/bob"), None);
+    }
 }

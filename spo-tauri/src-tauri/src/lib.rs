@@ -30,28 +30,41 @@ async fn search(query: String) -> Result<Vec<music::Track>, String> {
     music::search(q).await
 }
 
+/// `sp:` önekli Spotify parçalarını YouTube video ID'sine çözümler (sonuç bellekte önbelleklenir).
+async fn resolve_track_id(id: String) -> Result<String, String> {
+    let Some(sp_query) = id.strip_prefix("sp:") else {
+        return Ok(id);
+    };
+    let clean = sp_query.trim().to_string();
+    if clean.is_empty() {
+        return Err("Boş parça sorgusu".into());
+    }
+    let cached = sp_id_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&clean)
+        .cloned();
+    if let Some(vid) = cached {
+        return Ok(vid);
+    }
+    let vid = music::search(&clean)
+        .await?
+        .into_iter()
+        .find(|t| audio::is_valid_video_id(&t.id))
+        .map(|t| t.id)
+        .ok_or_else(|| format!("Parça eşleştirilemedi: {clean}"))?;
+    sp_id_cache()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(clean, vid.clone());
+    Ok(vid)
+}
+
 /// Parçayı önbelleğe alır ve yerel dosya yolunu döndürür (frontend convertFileSrc ile çalar).
 #[tauri::command]
 async fn prepare_track(app: AppHandle, id: String) -> Result<String, String> {
     let dir = audio_cache_dir(&app)?;
-    let resolved_id = if let Some(sp_query) = id.strip_prefix("sp:") {
-        let clean = sp_query.trim().to_string();
-        let cached = sp_id_cache().lock().unwrap().get(&clean).cloned();
-        if let Some(vid) = cached {
-            vid
-        } else {
-            let results = music::search(&clean).await?;
-            let vid = results
-                .into_iter()
-                .find(|t| audio::is_valid_video_id(&t.id))
-                .map(|t| t.id)
-                .ok_or_else(|| format!("Parça eşleştirilemedi: {clean}"))?;
-            sp_id_cache().lock().unwrap().insert(clean, vid.clone());
-            vid
-        }
-    } else {
-        id
-    };
+    let resolved_id = resolve_track_id(id).await?;
     let path = audio::ensure_audio(&dir, &resolved_id).await?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -60,24 +73,7 @@ async fn prepare_track(app: AppHandle, id: String) -> Result<String, String> {
 #[tauri::command]
 async fn redownload_track(app: AppHandle, id: String) -> Result<String, String> {
     let dir = audio_cache_dir(&app)?;
-    let resolved_id = if let Some(sp_query) = id.strip_prefix("sp:") {
-        let clean = sp_query.trim().to_string();
-        let cached = sp_id_cache().lock().unwrap().get(&clean).cloned();
-        if let Some(vid) = cached {
-            vid
-        } else {
-            let results = music::search(&clean).await?;
-            let vid = results
-                .into_iter()
-                .find(|t| audio::is_valid_video_id(&t.id))
-                .map(|t| t.id)
-                .ok_or_else(|| format!("Parça eşleştirilemedi: {clean}"))?;
-            sp_id_cache().lock().unwrap().insert(clean, vid.clone());
-            vid
-        }
-    } else {
-        id
-    };
+    let resolved_id = resolve_track_id(id).await?;
     audio::invalidate_cached(&dir, &resolved_id);
     let path = audio::ensure_audio(&dir, &resolved_id).await?;
     Ok(path.to_string_lossy().into_owned())
@@ -398,9 +394,19 @@ fn recover_from_webview_leveldb(app: &AppHandle) -> serde_json::Value {
 fn load_library(app: AppHandle) -> Result<serde_json::Value, String> {
     let path = library_file_path(&app)?;
     if path.exists() {
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                return Ok(val);
+        match std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+        {
+            Some(val) => return Ok(val),
+            None => {
+                // Bozuk dosyayı yedekle: aksi halde frontend boş kütüphaneyi kaydedip
+                // kullanıcının tüm listelerini kalıcı olarak ezerdi.
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let _ = std::fs::rename(&path, path.with_file_name(format!("library.corrupt-{ts}.json")));
             }
         }
     }
@@ -416,7 +422,14 @@ fn load_library(app: AppHandle) -> Result<serde_json::Value, String> {
 fn save_library(app: AppHandle, data: serde_json::Value) -> Result<(), String> {
     let path = library_file_path(&app)?;
     let serialized = serde_json::to_string(&data).map_err(|e| e.to_string())?;
-    std::fs::write(&path, serialized).map_err(|e| format!("Kütüphane kaydedilemedi: {e}"))?;
+    // Atomik yazım: önce geçici dosyaya yaz, sonra üzerine taşı. Yazım sırasında uygulama
+    // kapanırsa/çökerse library.json yarım kalıp bozulmaz.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serialized).map_err(|e| format!("Kütüphane kaydedilemedi: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Kütüphane kaydedilemedi: {e}")
+    })?;
     Ok(())
 }
 
@@ -603,9 +616,20 @@ fn clean_lyrics_term(s: &str) -> String {
             _ => {}
         }
     }
-    let lower = out.to_lowercase();
-    let mut cleaned = out;
-    for noise in [
+    // Küçük harfe çevrilmiş metindeki her baytın orijinal metindeki bayt konumunu tut.
+    // (Önceden `find` bayt indeksi `chars().take()` ile karakter sayısı gibi kullanılıyordu;
+    // Türkçe karakterli başlıklarda kesim yanlış yerden yapılıyordu.)
+    let mut lower = String::with_capacity(out.len());
+    let mut orig_at: Vec<usize> = Vec::with_capacity(out.len());
+    for (bi, ch) in out.char_indices() {
+        for lc in ch.to_lowercase() {
+            let before = lower.len();
+            lower.push(lc);
+            orig_at.extend(std::iter::repeat_n(bi, lower.len() - before));
+        }
+    }
+    // Listedeki ilk değil, metinde en önce geçen gürültü ifadesinden kes
+    let cut = [
         "official video",
         "official audio",
         "official music video",
@@ -617,12 +641,15 @@ fn clean_lyrics_term(s: &str) -> String {
         "prod.",
         "feat.",
         "ft.",
-    ] {
-        if let Some(pos) = lower.find(noise) {
-            cleaned = cleaned.chars().take(pos).collect();
-            break;
-        }
-    }
+    ]
+    .iter()
+    .filter_map(|noise| lower.find(noise))
+    .min()
+    .map(|pos| orig_at[pos]);
+    let cleaned = match cut {
+        Some(bi) => &out[..bi],
+        None => out.as_str(),
+    };
     cleaned
         .replace('"', " ")
         .replace('|', " ")
@@ -670,6 +697,10 @@ async fn fetch_lyrics(
     ];
 
     let target_dur = duration_sec.unwrap_or(0) as i64;
+    // Tüm sorgular boyunca en iyi aday. Önceden ilk sonuç veren sorgunun en iyisi (alakasız
+    // bir şarkı olsa bile) hemen döndürülüyor, daha isabetli sonraki sorgular hiç denenmiyordu.
+    let mut overall_best: Option<(i64, LyricsResult)> = None;
+    const GOOD_MATCH: i64 = 90; // en az sanatçı + başlık eşleşmesi
 
     for q in queries {
         let q_trim = q.trim();
@@ -725,7 +756,9 @@ async fn fetch_lyrics(
                             score += 100;
                         }
                         let a_low = a_name.to_lowercase();
+                        // Boş adlar `contains("")` ile her zaman eşleşip puanı şişiriyordu
                         if !parsed_artist.is_empty()
+                            && !a_low.is_empty()
                             && (a_low.contains(&parsed_artist.to_lowercase())
                                 || parsed_artist.to_lowercase().contains(&a_low))
                         {
@@ -733,6 +766,7 @@ async fn fetch_lyrics(
                         }
                         let t_low = t_name.to_lowercase();
                         if !parsed_title.is_empty()
+                            && !t_low.is_empty()
                             && (t_low.contains(&parsed_title.to_lowercase())
                                 || parsed_title.to_lowercase().contains(&t_low))
                         {
@@ -762,15 +796,22 @@ async fn fetch_lyrics(
                         }
                     }
 
-                    if let Some((_, winner)) = best {
-                        return Ok(winner);
+                    if let Some((score, winner)) = best {
+                        if score >= GOOD_MATCH {
+                            return Ok(winner);
+                        }
+                        if overall_best.as_ref().is_none_or(|(s, _)| score > *s) {
+                            overall_best = Some((score, winner));
+                        }
                     }
                 }
             }
         }
     }
 
-    Err("Bu parça için şarkı sözü bulunamadı.".to_string())
+    overall_best
+        .map(|(_, w)| w)
+        .ok_or_else(|| "Bu parça için şarkı sözü bulunamadı.".to_string())
 }
 
 #[tauri::command]
@@ -781,6 +822,9 @@ async fn install_update(app: AppHandle, download_url: String) -> Result<(), Stri
     } else {
         download_url.trim().to_string()
     };
+    if !url.starts_with("https://") {
+        return Err("Geçersiz güncelleme bağlantısı".into());
+    }
     app.opener()
         .open_url(&url, None::<&str>)
         .map_err(|e| format!("Güncelleme sayfası açılamadı: {e}"))?;
@@ -885,6 +929,9 @@ fn start_windows_media_key_poller(app: AppHandle) {
     const WH_KEYBOARD_LL: i32 = 13;
     const WM_KEYDOWN: usize = 0x0100;
     const WM_SYSKEYDOWN: usize = 0x0104;
+    const WM_KEYUP: usize = 0x0101;
+    const WM_SYSKEYUP: usize = 0x0105;
+    const MOD_NOREPEAT: u32 = 0x4000;
     const WM_HOTKEY: u32 = 0x0312;
     const WM_INPUT: u32 = 0x00FF;
     const WM_APPCOMMAND: u32 = 0x0319;
@@ -912,18 +959,53 @@ fn start_windows_media_key_poller(app: AppHandle) {
     static ORIG_MAIN_WNDPROC: std::sync::atomic::AtomicIsize =
         std::sync::atomic::AtomicIsize::new(0);
     static LAST_EMIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // Basılı tutulan medya tuşlarının bit maskesi: tuş basılıyken gelen otomatik tekrar
+    // (auto-repeat) KEYDOWN'ları yok sayılır, aksi halde basılı tutmak sürekli parça atlatır.
+    static HELD_KEYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let _ = HOOK_APP.set(app.clone());
+
+    /// Sanal tuş kodu için basma/bırakma olayını işler; yalnızca ilk basışta eylem yayınlar.
+    fn handle_media_vk(vk: i32, down: bool) {
+        let (bit, action) = match vk {
+            VK_MEDIA_NEXT_TRACK => (1u32, "next"),
+            VK_MEDIA_PREV_TRACK => (2, "prev"),
+            VK_MEDIA_STOP => (4, "stop"),
+            VK_MEDIA_PLAY_PAUSE => (8, "playpause"),
+            _ => return,
+        };
+        if down {
+            let was = HELD_KEYS.fetch_or(bit, std::sync::atomic::Ordering::AcqRel);
+            if was & bit == 0 {
+                emit_media_action(action);
+            }
+        } else {
+            HELD_KEYS.fetch_and(!bit, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
 
     fn emit_media_action(action: &str) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let prev = LAST_EMIT_MS.load(std::sync::atomic::Ordering::Relaxed);
-        if now.saturating_sub(prev) < 220 {
-            return;
+        // Birden çok kaynak (LL hook, RawInput, hotkey, poller, SMTC) farklı thread'lerden aynı
+        // tuşa tepki verir. load+store yarışı iki thread'in birden geçmesine (çift atlama) izin
+        // veriyordu; compare_exchange ile yalnızca bir tanesi kazanır.
+        let mut prev = LAST_EMIT_MS.load(std::sync::atomic::Ordering::Relaxed);
+        loop {
+            if now.saturating_sub(prev) < 220 {
+                return;
+            }
+            match LAST_EMIT_MS.compare_exchange_weak(
+                prev,
+                now,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => prev = actual,
+            }
         }
-        LAST_EMIT_MS.store(now, std::sync::atomic::Ordering::Relaxed);
 
         if let Some(app_handle) = HOOK_APP.get() {
             if let Some(w) = app_handle.get_webview_window("main") {
@@ -1058,14 +1140,12 @@ fn start_windows_media_key_poller(app: AppHandle) {
         w_param: usize,
         l_param: isize,
     ) -> isize {
-        if n_code >= 0 && (w_param == WM_KEYDOWN || w_param == WM_SYSKEYDOWN) && l_param != 0 {
+        if n_code >= 0 && l_param != 0 {
             let kb = unsafe { &*(l_param as *const KbdLlHookStruct) };
-            match kb.vk_code as i32 {
-                VK_MEDIA_NEXT_TRACK => emit_media_action("next"),
-                VK_MEDIA_PREV_TRACK => emit_media_action("prev"),
-                VK_MEDIA_STOP => emit_media_action("stop"),
-                VK_MEDIA_PLAY_PAUSE => emit_media_action("playpause"),
-                _ => {}
+            if w_param == WM_KEYDOWN || w_param == WM_SYSKEYDOWN {
+                handle_media_vk(kb.vk_code as i32, true);
+            } else if w_param == WM_KEYUP || w_param == WM_SYSKEYUP {
+                handle_media_vk(kb.vk_code as i32, false);
             }
         }
         unsafe { CallNextHookEx(0, n_code, w_param, l_param) }
@@ -1122,16 +1202,8 @@ fn start_windows_media_key_poller(app: AppHandle) {
                         if header.dw_type == RIM_TYPEKEYBOARD && payload.len() >= 10 {
                             let flags = u16::from_le_bytes([payload[2], payload[3]]);
                             let vkey = u16::from_le_bytes([payload[6], payload[7]]) as i32;
-                            // RI_KEY_BREAK (0x01) değilse (yani tuşa basıldıysa)
-                            if (flags & 0x01) == 0 {
-                                match vkey {
-                                    VK_MEDIA_NEXT_TRACK => emit_media_action("next"),
-                                    VK_MEDIA_PREV_TRACK => emit_media_action("prev"),
-                                    VK_MEDIA_STOP => emit_media_action("stop"),
-                                    VK_MEDIA_PLAY_PAUSE => emit_media_action("playpause"),
-                                    _ => {}
-                                }
-                            }
+                            // RI_KEY_BREAK (0x01) bırakma, aksi halde basma
+                            handle_media_vk(vkey, (flags & 0x01) == 0);
                         } else if header.dw_type == RIM_TYPEHID && payload.len() >= 9 {
                             // Logitech G HUB sanal HID Consumer Control (Usage Page 0x0C) raporlarını çözümle
                             // 0xB5 = Scan Next Track, 0xB6 = Scan Previous Track, 0xCD = Play/Pause, 0xB7 = Stop
@@ -1205,10 +1277,10 @@ fn start_windows_media_key_poller(app: AppHandle) {
             }
 
             // Global Hotkey kaydı (UIPI engeline takılmadan Logitech G HUB medya tuşlarını yakalar)
-            let _ = RegisterHotKey(hwnd, 1001, 0, VK_MEDIA_NEXT_TRACK as u32);
-            let _ = RegisterHotKey(hwnd, 1002, 0, VK_MEDIA_PREV_TRACK as u32);
-            let _ = RegisterHotKey(hwnd, 1003, 0, VK_MEDIA_PLAY_PAUSE as u32);
-            let _ = RegisterHotKey(hwnd, 1004, 0, VK_MEDIA_STOP as u32);
+            let _ = RegisterHotKey(hwnd, 1001, MOD_NOREPEAT, VK_MEDIA_NEXT_TRACK as u32);
+            let _ = RegisterHotKey(hwnd, 1002, MOD_NOREPEAT, VK_MEDIA_PREV_TRACK as u32);
+            let _ = RegisterHotKey(hwnd, 1003, MOD_NOREPEAT, VK_MEDIA_PLAY_PAUSE as u32);
+            let _ = RegisterHotKey(hwnd, 1004, MOD_NOREPEAT, VK_MEDIA_STOP as u32);
 
             let devices = [
                 // HID Consumer Control (0x0C, 0x01) — Logitech G HUB medya makrolarının gönderdiği paketler
@@ -1337,4 +1409,16 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
     eprintln!("[Helios] App exited normally");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lyrics_term_cuts_at_earliest_noise_with_unicode() {
+        assert_eq!(clean_lyrics_term("Gülüm şu dünya feat. X (Official Video)"), "Gülüm şu dünya");
+        assert_eq!(clean_lyrics_term("Şarkı ft. Ali official video"), "Şarkı");
+        assert_eq!(clean_lyrics_term("İstanbul Lyrics"), "İstanbul");
+    }
 }
