@@ -152,18 +152,39 @@ async fn recommend_similar(
     seed_id: String,
     seed_title: String,
     seed_artist: String,
-    seed_duration_sec: u32,
+    #[allow(unused_variables)] seed_duration_sec: Option<u32>,
     exclude_ids: Option<Vec<String>>,
+    anchor_id: Option<String>,
+    anchor_title: Option<String>,
+    anchor_artist: Option<String>,
 ) -> Result<music::RecommendationResult, String> {
     let excluded = exclude_ids.unwrap_or_default();
-    music::recommend_similar(
-        &seed_id,
-        &seed_title,
-        &seed_artist,
-        seed_duration_sec,
-        &excluded,
-    )
-    .await
+    let anchor = (anchor_id.is_some() || anchor_title.is_some()).then(|| music::Anchor {
+        id: anchor_id.as_deref().unwrap_or(""),
+        title: anchor_title.as_deref().unwrap_or(""),
+        artist: anchor_artist.as_deref().unwrap_or(""),
+    });
+    music::recommend_similar(&seed_id, &seed_title, &seed_artist, anchor, &excluded).await
+}
+
+/// Sanatçı sayfası: kanal kimliği varsa doğrudan onunla, yoksa addan kimlik doğrulanarak açılır.
+/// Dönen şarkıların hepsi bu sanatçının kimliğini taşır (isim benzerliğiyle karışma olmaz).
+#[tauri::command]
+async fn artist_page(
+    artist_id: Option<String>,
+    artist_name: Option<String>,
+) -> Result<music::ArtistPage, String> {
+    let id = match artist_id.filter(|id| music::is_valid_artist_id(id)) {
+        Some(id) => id,
+        None => {
+            let name = artist_name.unwrap_or_default();
+            if name.trim().is_empty() {
+                return Err("Sanatçı belirtilmedi".into());
+            }
+            music::resolve_artist_id(name.trim()).await?
+        }
+    };
+    music::fetch_artist_page(&id).await
 }
 
 #[cfg(target_os = "windows")]
@@ -501,29 +522,27 @@ async fn check_for_updates(repo: Option<String>) -> Result<UpdateInfo, String> {
                     .unwrap_or("")
                     .to_string();
 
-                let mut download_url = String::new();
-                if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
-                    for asset in assets {
-                        let name = asset
-                            .get("name")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        if name.ends_with(".exe") {
-                            if let Some(url) =
-                                asset.get("browser_download_url").and_then(|v| v.as_str())
-                            {
-                                download_url = url.to_string();
-                                break;
-                            }
-                        }
-                    }
-                }
-                if download_url.is_empty() {
-                    download_url = format!(
-                        "https://github.com/{target_repo}/releases/latest/download/Mihon.exe"
-                    );
-                }
+                // Kurulum dosyası (setup) taşınabilir exe'ye tercih edilir: uygulama yüklü sürümü
+                // güncellediği için kurulum gerekir. Önceden ilk .exe (Mihon.exe) seçiliyordu.
+                let exe_assets: Vec<(String, String)> = json
+                    .get("assets")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|asset| {
+                        let name = asset.get("name")?.as_str()?.to_lowercase();
+                        let url = asset.get("browser_download_url")?.as_str()?.to_string();
+                        name.ends_with(".exe").then_some((name, url))
+                    })
+                    .collect();
+                let download_url = exe_assets
+                    .iter()
+                    .find(|(n, _)| n.contains("setup"))
+                    .or_else(|| exe_assets.first())
+                    .map(|(_, u)| u.clone())
+                    .unwrap_or_else(|| {
+                        format!("https://github.com/{target_repo}/releases/latest/download/Mihon_Setup.exe")
+                    });
 
                 let has_update = is_newer_version(APP_VERSION, &tag);
                 return Ok(UpdateInfo {
@@ -588,7 +607,7 @@ async fn check_for_updates(repo: Option<String>) -> Result<UpdateInfo, String> {
         latest_version: APP_VERSION.to_string(),
         has_update: false,
         download_url: format!(
-            "https://github.com/{target_repo}/releases/latest/download/Mihon.exe"
+            "https://github.com/{target_repo}/releases/latest/download/Mihon_Setup.exe"
         ),
         release_url: format!("https://github.com/{target_repo}"),
         notes: String::new(),
@@ -665,7 +684,7 @@ async fn fetch_lyrics(
     duration_sec: Option<u32>,
 ) -> Result<LyricsResult, String> {
     let client = reqwest::Client::builder()
-        .user_agent("Mihon-Desktop/2.1.0 (https://github.com/ArtoMoon/Mihon)")
+        .user_agent(concat!("Mihon-Desktop/", env!("CARGO_PKG_VERSION"), " (https://github.com/ArtoMoon/Mihon)"))
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| e.to_string())?;
@@ -828,6 +847,102 @@ async fn install_update(app: AppHandle, download_url: String) -> Result<(), Stri
     app.opener()
         .open_url(&url, None::<&str>)
         .map_err(|e| format!("Güncelleme sayfası açılamadı: {e}"))?;
+    Ok(())
+}
+
+#[derive(Serialize, Clone)]
+struct UpdateProgress {
+    downloaded: u64,
+    total: u64,
+}
+
+/// Yeni sürümün kurulum dosyasını uygulama içinde indirir (`update-progress` olaylarıyla
+/// ilerleme bildirir), dosyayı doğrular, kurulumu başlatır ve uygulamayı kapatır ki kurulum
+/// dosyaları güncelleyebilsin. Yalnızca bu uygulamanın kendi GitHub release'lerinden indirir.
+#[tauri::command]
+async fn download_and_install_update(app: AppHandle, download_url: String) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri::Emitter;
+    static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+    let url = download_url.trim().to_string();
+    let allowed_prefix = format!("https://github.com/{DEFAULT_GITHUB_REPO}/releases/");
+    if !url.starts_with(&allowed_prefix) || !url.to_lowercase().ends_with(".exe") {
+        return Err("Güncelleme yalnızca Mihon'un GitHub sürümlerinden indirilebilir".into());
+    }
+    if IN_PROGRESS.swap(true, Ordering::AcqRel) {
+        return Err("Güncelleme zaten indiriliyor".into());
+    }
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            IN_PROGRESS.store(false, Ordering::Release);
+        }
+    }
+    let _reset = Reset;
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("Mihon-Updater/{APP_VERSION}"))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Güncelleme indirilemedi: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Güncelleme indirilemedi: HTTP {}", resp.status()));
+    }
+    let total = resp.content_length().unwrap_or(0);
+
+    let file_name = url
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+        .unwrap_or("Mihon_Setup.exe")
+        .to_string();
+    let dir = std::env::temp_dir().join("Mihon-update");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Geçici klasör oluşturulamadı: {e}"))?;
+    let target = dir.join(&file_name);
+    let partial = dir.join(format!("{file_name}.part"));
+
+    let mut bytes: Vec<u8> = Vec::with_capacity(total as usize);
+    let mut last_emit = 0u64;
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("İndirme yarıda kesildi: {e}"))?
+    {
+        bytes.extend_from_slice(&chunk);
+        let done = bytes.len() as u64;
+        if done - last_emit >= 256 * 1024 || done == total {
+            last_emit = done;
+            let _ = app.emit("update-progress", UpdateProgress { downloaded: done, total });
+        }
+    }
+
+    // Doğrulama: tam boyut ve geçerli Windows çalıştırılabilir dosyası (MZ başlığı)
+    if total > 0 && bytes.len() as u64 != total {
+        return Err("İndirilen dosya eksik, lütfen tekrar deneyin".into());
+    }
+    if bytes.len() < 1_000_000 || !bytes.starts_with(b"MZ") {
+        return Err("İndirilen dosya geçerli bir kurulum dosyası değil".into());
+    }
+    std::fs::write(&partial, &bytes).map_err(|e| format!("Kurulum dosyası yazılamadı: {e}"))?;
+    std::fs::rename(&partial, &target).map_err(|e| format!("Kurulum dosyası taşınamadı: {e}"))?;
+
+    std::process::Command::new(&target)
+        .spawn()
+        .map_err(|e| format!("Kurulum başlatılamadı: {e}"))?;
+
+    // Kurulum çalışan exe'nin üzerine yazabilsin diye uygulamayı kapat
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        handle.exit(0);
+    });
     Ok(())
 }
 
@@ -1398,12 +1513,14 @@ pub fn run() {
             open_external_url,
             import_spotify,
             recommend_similar,
+            artist_page,
             update_discord_presence,
             clear_discord_presence,
             load_library,
             save_library,
             check_for_updates,
             install_update,
+            download_and_install_update,
             fetch_lyrics
         ])
         .run(tauri::generate_context!())
@@ -1420,5 +1537,21 @@ mod tests {
         assert_eq!(clean_lyrics_term("Gülüm şu dünya feat. X (Official Video)"), "Gülüm şu dünya");
         assert_eq!(clean_lyrics_term("Şarkı ft. Ali official video"), "Şarkı");
         assert_eq!(clean_lyrics_term("İstanbul Lyrics"), "İstanbul");
+    }
+}
+
+#[cfg(test)]
+mod live_update_check {
+    /// Ağ gerektirir: `cargo test --lib live_update_check -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn picks_setup_installer_from_latest_release() {
+        let info = super::check_for_updates(None).await.unwrap();
+        println!(
+            "current={} latest={} has_update={} url={}",
+            info.current_version, info.latest_version, info.has_update, info.download_url
+        );
+        assert!(info.download_url.to_lowercase().contains("setup"));
+        assert!(info.download_url.starts_with("https://github.com/ArtoMoon/Mihon/releases/"));
     }
 }

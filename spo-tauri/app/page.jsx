@@ -49,6 +49,7 @@ import {
   Bookmark,
   MoreHorizontal,
   AudioLines,
+  Download,
 } from "lucide-react";
 
 // ============================================================================
@@ -403,6 +404,9 @@ export default function HeliosApp() {
   const consecutiveFailRef = useRef(0);
   const autoExtendLockRef = useRef(false);
   const isRadioModeRef = useRef(false);
+  // Radyonun çapası: radyonun başlatıldığı şarkı. Her yeni öneri partisi buna bağlı kalır,
+  // böylece akış çalan şarkıdan şarkıya zincirleme başka tarzlara kaymaz.
+  const radioAnchorRef = useRef(null);
   const [queue, setQueue] = useState([]);
   const [queueIndex, setQueueIndex] = useState(-1);
   const [currentTrack, setCurrentTrack] = useState(null);
@@ -430,6 +434,10 @@ export default function HeliosApp() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
+  // Uygulama içi güncelleme penceresi: indirme ilerlemesi ve hata durumu
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(null);
+  const [updateError, setUpdateError] = useState("");
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(true);
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(true);
   const [rightPanelTab, setRightPanelTab] = useState("queue"); // "queue" | "lyrics"
@@ -527,6 +535,7 @@ export default function HeliosApp() {
           const restoredDur =
             Number(savedState?.duration) || Number(fallbackTrack.duration_sec) || 0;
           isRadioModeRef.current = Boolean(savedState?.isRadioMode);
+          radioAnchorRef.current = savedState?.radioAnchor || null;
 
           setQueue(restoredQueue);
           setQueueIndex(restoredIdx);
@@ -577,6 +586,7 @@ export default function HeliosApp() {
         currentTime: pos,
         duration: duration || currentTrack.duration_sec || 0,
         isRadioMode: isRadioModeRef.current,
+        radioAnchor: radioAnchorRef.current,
         updatedAt: Date.now(),
       };
       try {
@@ -612,6 +622,7 @@ export default function HeliosApp() {
         currentTime: audioRef.current?.currentTime || currentTime || 0,
         duration: duration || currentTrack.duration_sec || 0,
         isRadioMode: isRadioModeRef.current,
+        radioAnchor: radioAnchorRef.current,
         updatedAt: Date.now(),
       };
       try {
@@ -673,17 +684,29 @@ export default function HeliosApp() {
   );
 
   // Sanatçı Sayfasını Aç (Örn: UZI, Lvbel C5, Motive vb. tıklandığında özel sayfasına gider)
+  // Sanatçı sayfası, YouTube Music kanal kimliğiyle (UC…) doğrulanır: aynı/benzer adlı başka
+  // sanatçıların şarkıları karışmaz. Kimlik bilinmiyorsa backend addan birebir eşleşmeyle çözer.
   const openArtistPage = useCallback(
-    async (artistName, e) => {
+    async (artistName, e, track) => {
       if (e) e.stopPropagation();
       const clean = (artistName || "").trim();
       if (!clean) return;
+
+      // Parçanın sanatçı adları ile kimlikleri aynı sırada gelir; sayıları tutarsa eşleştir
+      let artistId = "";
+      const ids = Array.isArray(track?.artist_ids) ? track.artist_ids : [];
+      if (ids.length > 0) {
+        const names = splitArtists(track.artist || "");
+        const idx = names.findIndex((n) => n.trim() === clean);
+        if (names.length === ids.length && idx >= 0) artistId = ids[idx];
+        else if (ids.length === 1 && names.length === 1) artistId = ids[0];
+      }
 
       setSelectedArtistName(clean);
       setActiveView("artist");
       mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
 
-      const cacheKey = `artist_${clean.toLowerCase()}`;
+      const cacheKey = `artist_${artistId || clean.toLowerCase()}`;
       if (searchMemoryCache.has(cacheKey)) {
         setArtistTracks(searchMemoryCache.get(cacheKey));
         setIsLoadingArtist(false);
@@ -692,16 +715,12 @@ export default function HeliosApp() {
 
       setIsLoadingArtist(true);
       try {
-        const results = await tauriInvoke("search", { query: clean });
-        const list = Array.isArray(results) ? results : [];
-        const needle = clean.toLowerCase();
-        // Önce sanatçı adında tam/kısmi eşleşenleri filtrele, yoksa en yakın sonuçları göster
-        const matched = list.filter(
-          (t) =>
-            t.artist?.toLowerCase().includes(needle) ||
-            t.title?.toLowerCase().includes(needle)
-        );
-        const finalTracks = matched.length >= 3 ? matched : list;
+        const page = await tauriInvoke("artist_page", {
+          artistId: artistId || null,
+          artistName: clean,
+        });
+        const finalTracks = Array.isArray(page?.tracks) ? page.tracks : [];
+        if (page?.name) setSelectedArtistName(page.name);
 
         searchMemoryCache.set(cacheKey, finalTracks);
         setArtistTracks(finalTracks);
@@ -723,29 +742,77 @@ export default function HeliosApp() {
       COLLECTIONS[0].subtitle
     );
     refreshCacheInfo();
-    tauriInvoke("check_for_updates")
-      .then((info) => {
-        if (info) setUpdateInfo(info);
-      })
-      .catch(() => {});
+    // Açılışta ve 6 saatte bir sessizce güncelleme kontrolü. Yeni sürüm varsa (ve kullanıcı bu
+    // sürümü "Sonra" diyerek ertelemediyse) güncelleme penceresi açılır.
+    const runUpdateCheck = () =>
+      tauriInvoke("check_for_updates")
+        .then((info) => {
+          if (!info) return;
+          setUpdateInfo(info);
+          let dismissed = "";
+          try {
+            dismissed = localStorage.getItem("update_dismissed_version") || "";
+          } catch {
+            /* yok say */
+          }
+          if (info.has_update && dismissed !== info.latest_version) {
+            setUpdateError("");
+            setIsUpdateModalOpen(true);
+          }
+        })
+        .catch(() => {});
+    runUpdateCheck();
+    const updateTimer = setInterval(runUpdateCheck, 6 * 60 * 60 * 1000);
     const interval = setInterval(refreshCacheInfo, 12000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      clearInterval(updateTimer);
+    };
   }, [performSearch, refreshCacheInfo]);
+
+  // Kurulum dosyasını uygulama içinde indirip kurulumu başlatır (uygulama ardından kapanır)
+  const startUpdateInstall = useCallback(async () => {
+    if (isInstallingUpdate || !updateInfo?.download_url) return;
+    setIsInstallingUpdate(true);
+    setUpdateError("");
+    setUpdateProgress({ downloaded: 0, total: 0 });
+    let unlisten = null;
+    try {
+      if (window.__TAURI__?.event?.listen) {
+        unlisten = await window.__TAURI__.event.listen("update-progress", (ev) => {
+          if (ev?.payload) setUpdateProgress(ev.payload);
+        });
+      }
+      await tauriInvoke("download_and_install_update", {
+        downloadUrl: updateInfo.download_url,
+      });
+      showToast("Kurulum başlatıldı, Mihon kapanıyor...");
+    } catch (err) {
+      setUpdateError(String(err?.message || err));
+      setUpdateProgress(null);
+      setIsInstallingUpdate(false);
+    } finally {
+      if (typeof unlisten === "function") unlisten();
+    }
+  }, [isInstallingUpdate, updateInfo, showToast]);
+
+  const dismissUpdate = useCallback(() => {
+    if (isInstallingUpdate) return;
+    try {
+      if (updateInfo?.latest_version) {
+        localStorage.setItem("update_dismissed_version", updateInfo.latest_version);
+      }
+    } catch {
+      /* yok say */
+    }
+    setIsUpdateModalOpen(false);
+  }, [isInstallingUpdate, updateInfo]);
 
   const handleCheckOrInstallUpdate = useCallback(async () => {
     if (isCheckingUpdate || isInstallingUpdate) return;
     if (updateInfo?.has_update && updateInfo?.download_url) {
-      setIsInstallingUpdate(true);
-      showToast(`Mihon v${updateInfo.latest_version} indirme sayfası açılıyor...`);
-      try {
-        await tauriInvoke("install_update", {
-          downloadUrl: updateInfo.release_url || updateInfo.download_url,
-        });
-      } catch (err) {
-        showToast(`Güncelleme hatası: ${err?.message || err}`, true);
-      } finally {
-        setIsInstallingUpdate(false);
-      }
+      setUpdateError("");
+      setIsUpdateModalOpen(true);
       return;
     }
 
@@ -754,11 +821,10 @@ export default function HeliosApp() {
       const info = await tauriInvoke("check_for_updates");
       setUpdateInfo(info);
       if (info?.has_update) {
-        showToast(
-          `Yeni sürüm bulundu: v${info.latest_version}! Tekrar tıklayarak hemen güncelleyebilirsin.`
-        );
+        setUpdateError("");
+        setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.1.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.2.0"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -792,23 +858,33 @@ export default function HeliosApp() {
     audio.defaultPlaybackRate = playbackRate;
   }, [playbackRate, currentTrack]);
 
+  // recommend_similar için ortak istek: çalan şarkı + radyonun çapası + son çalınanları dışla
+  const buildRecommendArgs = (seed, queueList, anchor) => {
+    const a = anchor || radioAnchorRef.current || seed;
+    return {
+      seedId: seed.id || "",
+      seedTitle: seed.title || "",
+      seedArtist: seed.artist || "",
+      seedDurationSec: seed.duration_sec || 180,
+      excludeIds: (queueList || [])
+        .slice(-200)
+        .flatMap((t) => [t.id, t.title])
+        .filter(Boolean),
+      anchorId: a?.id || "",
+      anchorTitle: a?.title || "",
+      anchorArtist: a?.artist || "",
+    };
+  };
+
   // Arka planda sıranın sonuna yaklaşıldığında sürekli yeni benzer türde şarkılar ekler (Sonsuz Radyo)
   const extendQueueWithSimilar = useCallback(async (seed, currentQueueList) => {
     if (!seed || autoExtendLockRef.current) return null;
     autoExtendLockRef.current = true;
     try {
-      const excludeIds = (currentQueueList || [])
-        .flatMap((t) => [t.id, t.title])
-        .filter(Boolean)
-        .slice(-120);
-
-      const res = await tauriInvoke("recommend_similar", {
-        seedId: seed.id || "",
-        seedTitle: seed.title || "",
-        seedArtist: seed.artist || "",
-        seedDurationSec: seed.duration_sec || 180,
-        excludeIds,
-      });
+      const res = await tauriInvoke(
+        "recommend_similar",
+        buildRecommendArgs(seed, currentQueueList)
+      );
 
       const raw = Array.isArray(res?.tracks) ? res.tracks : [];
       if (raw.length === 0) return null;
@@ -938,6 +1014,12 @@ export default function HeliosApp() {
       }
 
       isRadioModeRef.current = true;
+      // Yeni radyo: bu şarkı çapa olur
+      radioAnchorRef.current = {
+        id: seed.id,
+        title: seed.title,
+        artist: seed.artist,
+      };
       setActiveView("recommendations");
       mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       setRecommendationMeta({
@@ -950,18 +1032,10 @@ export default function HeliosApp() {
 
       setIsLoadingRecs(true);
       try {
-        const excludeIds = queue
-          .flatMap((t) => [t.id, t.title])
-          .filter(Boolean)
-          .slice(-60);
-
-        const res = await tauriInvoke("recommend_similar", {
-          seedId: seed.id || "",
-          seedTitle: seed.title || "",
-          seedArtist: seed.artist || "",
-          seedDurationSec: seed.duration_sec || 180,
-          excludeIds,
-        });
+        const res = await tauriInvoke(
+          "recommend_similar",
+          buildRecommendArgs(seed, queue, radioAnchorRef.current)
+        );
         const recList = Array.isArray(res?.tracks) ? res.tracks : [];
         const meta = {
           seedTrack: seed,
@@ -1051,17 +1125,18 @@ export default function HeliosApp() {
             }
           }
           showToast(`“${currentTrack.title}” türünde sıradaki şarkıya geçiliyor...`);
-          const excludeIds = queue
-            .flatMap((t) => [t.id, t.title])
-            .filter(Boolean)
-            .slice(-120);
-          const res = await tauriInvoke("recommend_similar", {
-            seedId: currentTrack.id || "",
-            seedTitle: currentTrack.title || "",
-            seedArtist: currentTrack.artist || "",
-            seedDurationSec: currentTrack.duration_sec || 180,
-            excludeIds,
-          });
+          // Radyo modunda değilken liste bittiyse, son çalınan şarkı yeni radyonun çapası olur
+          if (!isRadioModeRef.current || !radioAnchorRef.current) {
+            radioAnchorRef.current = {
+              id: currentTrack.id,
+              title: currentTrack.title,
+              artist: currentTrack.artist,
+            };
+          }
+          const res = await tauriInvoke(
+            "recommend_similar",
+            buildRecommendArgs(currentTrack, queue)
+          );
           if (Array.isArray(res?.tracks) && res.tracks.length > 0) {
             const extendedQueue = [...queue, ...res.tracks];
             setRecommendedTracks((prev) =>
@@ -1876,7 +1951,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.1.0"}`}
+                      : `v${updateInfo?.current_version || "2.2.0"}`}
                   </button>
                   <button
                     type="button"
@@ -2841,6 +2916,7 @@ export default function HeliosApp() {
                               activeView === "recent"
                             ) {
                               isRadioModeRef.current = false;
+                              radioAnchorRef.current = null;
                               playTrackAtIndex([track], 0);
                             } else {
                               isRadioModeRef.current =
@@ -2903,7 +2979,7 @@ export default function HeliosApp() {
                                   <React.Fragment key={`${art}_${aIdx}`}>
                                     <button
                                       type="button"
-                                      onClick={(e) => openArtistPage(art, e)}
+                                      onClick={(e) => openArtistPage(art, e, track)}
                                       className="hover:text-white transition-colors truncate"
                                     >
                                       {art}
@@ -3006,7 +3082,7 @@ export default function HeliosApp() {
                   <React.Fragment key={`${art}_${aIdx}`}>
                     <button
                       type="button"
-                      onClick={(e) => openArtistPage(art, e)}
+                      onClick={(e) => openArtistPage(art, e, currentTrack)}
                       className="hover:text-white transition-colors truncate"
                     >
                       {art}
@@ -3359,6 +3435,110 @@ export default function HeliosApp() {
               >
                 <SkipForward size={22} className="fill-current" />
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== GÜNCELLEME PENCERESİ ===== */}
+      {isUpdateModalOpen && updateInfo?.has_update && (
+        <div
+          onClick={dismissUpdate}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[#110d1b] border border-white/15 p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Download size={18} className="text-[#a78bfa]" />
+                <span>Yeni sürüm: v{updateInfo.latest_version}</span>
+              </h3>
+              {!isInstallingUpdate && (
+                <button
+                  onClick={dismissUpdate}
+                  className="p-1 rounded-lg text-[#9890ad] hover:text-white"
+                  title="Kapat"
+                >
+                  <X size={18} />
+                </button>
+              )}
+            </div>
+
+            <p className="text-xs text-[#9890ad]">
+              Şu an kullandığın sürüm: v{updateInfo.current_version}
+            </p>
+
+            {updateInfo.notes && (
+              <div className="max-h-48 overflow-y-auto rounded-xl bg-white/[0.04] border border-white/10 p-3 text-xs text-[#c9c3d9] leading-relaxed whitespace-pre-wrap select-text">
+                {updateInfo.notes}
+              </div>
+            )}
+
+            {updateProgress && (
+              <div className="space-y-1.5">
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-[#a78bfa] transition-[width] duration-200"
+                    style={{
+                      width: updateProgress.total
+                        ? `${Math.min(100, (updateProgress.downloaded / updateProgress.total) * 100)}%`
+                        : "15%",
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-[#9890ad]">
+                  {formatBytes(updateProgress.downloaded)}
+                  {updateProgress.total ? ` / ${formatBytes(updateProgress.total)}` : ""} indirildi
+                </p>
+              </div>
+            )}
+
+            {updateError && (
+              <p className="text-xs text-rose-300 leading-relaxed">{updateError}</p>
+            )}
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={startUpdateInstall}
+                disabled={isInstallingUpdate}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#a78bfa] hover:bg-[#c4b5fd] disabled:opacity-70 text-xs font-bold text-[#120c1f] transition-colors inline-flex items-center justify-center gap-2"
+              >
+                {isInstallingUpdate ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>İndiriliyor, ardından kurulum açılacak…</span>
+                  </>
+                ) : (
+                  <span>{updateError ? "Tekrar Dene" : "Şimdi Güncelle"}</span>
+                )}
+              </button>
+
+              {updateError && updateInfo.release_url && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    tauriInvoke("install_update", { downloadUrl: updateInfo.release_url }).catch(
+                      () => {}
+                    )
+                  }
+                  className="w-full py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white transition-colors"
+                >
+                  Sürüm Sayfasını Tarayıcıda Aç
+                </button>
+              )}
+
+              {!isInstallingUpdate && (
+                <button
+                  type="button"
+                  onClick={dismissUpdate}
+                  className="w-full py-2 rounded-xl text-xs font-medium text-[#9890ad] hover:text-white"
+                >
+                  Sonra
+                </button>
+              )}
             </div>
           </div>
         </div>

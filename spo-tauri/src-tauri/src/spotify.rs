@@ -262,6 +262,7 @@ async fn fetch_playlist_from_embed(
             duration: format!("{mins}:{secs:02}"),
             duration_sec: dur_sec,
             thumbnail: thumb,
+            artist_ids: Vec::new(),
         });
     }
 
