@@ -90,7 +90,7 @@ async fn ensure_managed_ytdlp(cache_dir: &Path) -> Result<PathBuf, String> {
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(90))
-        .user_agent("Mihon-Player/2.1.0")
+        .user_agent(concat!("Mihon-Player/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("HTTP istemci hatası: {e}"))?;
 
