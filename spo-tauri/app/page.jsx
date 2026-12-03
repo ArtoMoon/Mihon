@@ -289,28 +289,61 @@ function getTrackCover(track) {
 // ============================================================================
 // Albüm Kapağı Bileşeni (Skeleton + Yedek Kapak + Fallback İkon Destekli)
 // ============================================================================
+// Bir parça için denenecek kapak adresleri, en iyiden en güvenliye
+function getCoverSources(track) {
+  const list = [];
+  const push = (u) => {
+    if (u && !list.includes(u)) list.push(u);
+  };
+  push(getTrackCover(track));
+  if (track?.id && track.id.length === 11 && !track.id.startsWith("sp:")) {
+    push(`https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`);
+    push(`https://i.ytimg.com/vi/${track.id}/mqdefault.jpg`);
+  }
+  return list;
+}
+
+const ARTWORK_RETRY_DELAYS = [2500, 8000];
+
 function TrackArtwork({ track, className = "w-11 h-11 rounded-xl", iconSize = 18 }) {
-  const primarySrc = getTrackCover(track);
-  const ytFallbackSrc =
-    track?.id && track.id.length === 11 && !track.id.startsWith("sp:")
-      ? `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`
-      : "";
-  const [srcIndex, setSrcIndex] = useState(0);
-  const [loaded, setLoaded] = useState(false);
+  const sources = getCoverSources(track);
+  const sourcesKey = sources.join("|");
 
-  const sources = useMemo(() => {
-    const list = [];
-    if (primarySrc) list.push(primarySrc);
-    if (ytFallbackSrc && ytFallbackSrc !== primarySrc) list.push(ytFallbackSrc);
-    return list;
-  }, [primarySrc, ytFallbackSrc]);
+  // Durum hangi adres listesine ait olduğunu da taşır; liste değişince (başka şarkı) eski
+  // durum otomatik geçersiz sayılır. Önceden sıfırlama bir useEffect'teydi: önbellekteki
+  // görselin `load` olayı efektten ÖNCE gelirse efekt onu "yüklenmedi"ye geri çekiyor ve
+  // görsel sonsuza dek görünmez kalıyordu (özellikle tam ekranda).
+  const [state, setState] = useState({ key: sourcesKey, idx: 0, loadedSrc: "", retries: 0 });
+  const current = state.key === sourcesKey ? state : { key: sourcesKey, idx: 0, loadedSrc: "", retries: 0 };
+  const activeSrc = sources[current.idx] || "";
+  const loaded = !!activeSrc && current.loadedSrc === activeSrc;
+  const imgRef = useRef(null);
 
-  const activeSrc = sources[srcIndex] || "";
+  const markLoaded = useCallback(
+    (src) => setState((s) => ({ ...(s.key === sourcesKey ? s : current), key: sourcesKey, loadedSrc: src })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sourcesKey]
+  );
 
+  // Önbellekten gelen görsel, olay dinleyicisi bağlanmadan tamamlanmış olabilir
   useEffect(() => {
-    setSrcIndex(0);
-    setLoaded(false);
-  }, [primarySrc, ytFallbackSrc]);
+    const img = imgRef.current;
+    if (img && activeSrc && img.complete && img.naturalWidth > 0 && !loaded) {
+      markLoaded(activeSrc);
+    }
+  }, [activeSrc, loaded, markLoaded]);
+
+  // Tüm adresler başarısız olduysa (ağ kesintisi / anlık sınırlama) birkaç kez yeniden dene
+  const exhausted = sources.length > 0 && current.idx >= sources.length;
+  useEffect(() => {
+    if (!exhausted || current.retries >= ARTWORK_RETRY_DELAYS.length) return;
+    const t = setTimeout(() => {
+      setState((s) =>
+        s.key === sourcesKey ? { ...s, idx: 0, loadedSrc: "", retries: s.retries + 1 } : s
+      );
+    }, ARTWORK_RETRY_DELAYS[current.retries]);
+    return () => clearTimeout(t);
+  }, [exhausted, current.retries, sourcesKey]);
 
   return (
     <div
@@ -321,14 +354,21 @@ function TrackArtwork({ track, className = "w-11 h-11 rounded-xl", iconSize = 18
       )}
       {activeSrc ? (
         <img
+          key={`${activeSrc}#${current.retries}`}
+          ref={imgRef}
           src={activeSrc}
           alt={track?.title || "Kapak"}
           referrerPolicy="no-referrer"
-          onLoad={() => setLoaded(true)}
-          onError={() => {
-            setLoaded(false);
-            setSrcIndex((prev) => prev + 1);
-          }}
+          decoding="async"
+          onLoad={() => markLoaded(activeSrc)}
+          onError={() =>
+            setState((s) => {
+              const base = s.key === sourcesKey ? s : current;
+              // Yalnızca hâlâ bu adresi gösteriyorsak bir sonrakine geç
+              if (sources[base.idx] !== activeSrc) return base;
+              return { ...base, key: sourcesKey, idx: base.idx + 1, loadedSrc: "" };
+            })
+          }
           className={`w-full h-full object-cover transition-opacity duration-200 ${
             loaded ? "opacity-100" : "opacity-0"
           }`}
@@ -337,6 +377,29 @@ function TrackArtwork({ track, className = "w-11 h-11 rounded-xl", iconSize = 18
         <Music2 size={iconSize} className="text-orange-400/80" />
       )}
     </div>
+  );
+}
+
+// Tam ekran gibi yerlerde bulanık arka plan: CSS background-image hata verdiğinde yedeğe
+// geçemiyordu; bu bileşen kapakla aynı yedek zincirini kullanır, hiçbiri yüklenmezse gizlenir.
+function BlurredCoverBackdrop({ track, className = "" }) {
+  const sources = getCoverSources(track);
+  const sourcesKey = sources.join("|");
+  const [failed, setFailed] = useState({ key: sourcesKey, idx: 0 });
+  const idx = failed.key === sourcesKey ? failed.idx : 0;
+  const src = sources[idx];
+  if (!src) return null;
+  return (
+    <img
+      key={src}
+      src={src}
+      alt=""
+      aria-hidden="true"
+      referrerPolicy="no-referrer"
+      decoding="async"
+      onError={() => setFailed({ key: sourcesKey, idx: idx + 1 })}
+      className={`pointer-events-none absolute inset-0 w-full h-full object-cover ${className}`}
+    />
   );
 }
 
@@ -824,7 +887,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.2.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.2.1"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -1951,7 +2014,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.2.0"}`}
+                      : `v${updateInfo?.current_version || "2.2.1"}`}
                   </button>
                   <button
                     type="button"
@@ -3303,13 +3366,9 @@ export default function HeliosApp() {
       {isFullscreenStage && (
         <div className="fixed inset-0 z-40 bg-[#09070f] flex flex-col justify-between px-10 md:px-14 py-9 overflow-hidden select-none">
           {currentTrack && (
-            <div
-              className="pointer-events-none absolute inset-0 opacity-20 blur-[90px] scale-125"
-              style={{
-                backgroundImage: `url(${getTrackCover(currentTrack)})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-              }}
+            <BlurredCoverBackdrop
+              track={currentTrack}
+              className="opacity-20 blur-[90px] scale-125"
             />
           )}
 

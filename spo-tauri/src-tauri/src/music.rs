@@ -1215,3 +1215,37 @@ mod live_radio_sim {
         }
     }
 }
+
+#[cfg(test)]
+mod live_thumb_check {
+    use super::*;
+
+    /// Ağ gerektirir: `cargo test --lib live_thumb_check -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn thumbnails_resolve() {
+        let mut all: Vec<(String, Track)> = Vec::new();
+        for q in ["Motive", "Ezhel Geceler", "Sezen Aksu", "Duman"] {
+            for t in search(q).await.unwrap() {
+                all.push(("search".into(), t));
+            }
+        }
+        let seed = search("ILKE New Love").await.unwrap().remove(0);
+        for t in fetch_radio_candidates(&seed.id).await.unwrap() {
+            all.push(("radio".into(), t));
+        }
+        for t in fetch_artist_page("UCkQ6jNdLeiwqUdMIY7QiXUg").await.unwrap().tracks.into_iter().take(40) {
+            all.push(("artist".into(), t));
+        }
+        let c = reqwest::Client::new();
+        let mut bad = 0;
+        for (src, t) in &all {
+            let st = c.get(&t.thumbnail).send().await.map(|r| r.status().as_u16()).unwrap_or(0);
+            if st != 200 {
+                bad += 1;
+                println!("BAD {st} [{src}] {} — {}", t.title, t.thumbnail);
+            }
+        }
+        println!("toplam {} / bozuk {bad}", all.len());
+    }
+}

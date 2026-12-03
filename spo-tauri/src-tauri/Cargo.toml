@@ -1,6 +1,6 @@
 [package]
 name = "helios"
-version = "2.2.0"
+version = "2.2.1"
 description = "Mihon - Ultra hafif, modern muzik istemcisi"
 authors = ["you"]
 edition = "2024"
