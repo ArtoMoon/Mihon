@@ -1,6 +1,6 @@
 {
-  "version": "2.2.0",
+  "version": "2.2.1",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.2.0 — In-app updates, anchored radio that stays in the seed's style, artist pages verified by YouTube Music channel ID, and backend reliability fixes"
+  "notes": "Mihon v2.2.1 — Album/artist artwork that sometimes stayed blank (especially in fullscreen) now always loads, with automatic fallbacks and retries"
 }
