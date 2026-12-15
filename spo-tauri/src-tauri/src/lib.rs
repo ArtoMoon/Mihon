@@ -217,6 +217,22 @@ fn update_windows_smtc(title: &str, artist: &str, album: &str, is_playing: bool)
     }
 }
 
+/// Windows medya kontrollerine (SMTC) gerçek oynatma durumunu bildirir (Discord'dan bağımsız).
+#[tauri::command]
+fn set_media_playback_status(is_playing: bool) {
+    #[cfg(target_os = "windows")]
+    if let Some(smtc) = SMTC_GLOBAL.get() {
+        let status = if is_playing {
+            windows::Media::MediaPlaybackStatus::Playing
+        } else {
+            windows::Media::MediaPlaybackStatus::Paused
+        };
+        let _ = smtc.SetPlaybackStatus(status);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = is_playing;
+}
+
 #[tauri::command]
 async fn update_discord_presence(
     id: String,
@@ -249,11 +265,9 @@ async fn update_discord_presence(
 
 #[tauri::command]
 async fn clear_discord_presence() -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    if let Some(smtc) = SMTC_GLOBAL.get() {
-        let _ = smtc.SetPlaybackStatus(windows::Media::MediaPlaybackStatus::Paused);
-    }
-
+    // Not: SMTC oynatma durumu burada DEĞİŞTİRİLMEZ. Discord kapalıyken bu komut çalma
+    // sırasında da çağrılıyordu; SMTC "Duraklatıldı" sanıp kulaklık/Windows'tan gelen
+    // "Play" komutu şarkıyı durduruyordu. Durumu `set_media_playback_status` yönetir.
     tokio::task::spawn_blocking(discord::clear_presence)
         .await
         .map_err(|e| e.to_string())?
@@ -1077,6 +1091,8 @@ fn start_windows_media_key_poller(app: AppHandle) {
     // Basılı tutulan medya tuşlarının bit maskesi: tuş basılıyken gelen otomatik tekrar
     // (auto-repeat) KEYDOWN'ları yok sayılır, aksi halde basılı tutmak sürekli parça atlatır.
     static HELD_KEYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    // HID tüketici raporlarında o an basılı olan medya kullanımları (yalnızca basılma anında tetiklemek için)
+    static HID_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let _ = HOOK_APP.set(app.clone());
 
     /// Sanal tuş kodu için basma/bırakma olayını işler; yalnızca ilk basışta eylem yayınlar.
@@ -1150,7 +1166,7 @@ fn start_windows_media_key_poller(app: AppHandle) {
                         let _ = smtc.SetIsNextEnabled(true);
                         let _ = smtc.SetIsPreviousEnabled(true);
                         let _ = smtc.SetIsStopEnabled(true);
-                        let _ = smtc.SetPlaybackStatus(windows::Media::MediaPlaybackStatus::Playing);
+                        let _ = smtc.SetPlaybackStatus(windows::Media::MediaPlaybackStatus::Paused); // açılışta henüz çalmıyor
 
                         if let Ok(updater) = smtc.DisplayUpdater() {
                             let _ = updater.SetType(windows::Media::MediaPlaybackType::Music);
@@ -1174,9 +1190,13 @@ fn start_windows_media_key_poller(app: AppHandle) {
                                         windows::Media::SystemMediaTransportControlsButton::Previous => {
                                             emit_media_action("prev");
                                         }
-                                        windows::Media::SystemMediaTransportControlsButton::Play
-                                        | windows::Media::SystemMediaTransportControlsButton::Pause => {
-                                            emit_media_action("playpause");
+                                        // Play/Pause açık komutlardır: kulaklık takılınca/kulağa
+                                        // konunca gelen "Play" çalan şarkıyı DURDURMAMALI.
+                                        windows::Media::SystemMediaTransportControlsButton::Play => {
+                                            emit_media_action("play");
+                                        }
+                                        windows::Media::SystemMediaTransportControlsButton::Pause => {
+                                            emit_media_action("pause");
                                         }
                                         windows::Media::SystemMediaTransportControlsButton::Stop => {
                                             emit_media_action("stop");
@@ -1210,8 +1230,16 @@ fn start_windows_media_key_poller(app: AppHandle) {
                 emit_media_action("stop");
                 true
             }
-            APPCOMMAND_MEDIA_PLAY_PAUSE | APPCOMMAND_MEDIA_PLAY | APPCOMMAND_MEDIA_PAUSE => {
+            APPCOMMAND_MEDIA_PLAY_PAUSE => {
                 emit_media_action("playpause");
+                true
+            }
+            APPCOMMAND_MEDIA_PLAY => {
+                emit_media_action("play");
+                true
+            }
+            APPCOMMAND_MEDIA_PAUSE => {
+                emit_media_action("pause");
                 true
             }
             _ => false,
@@ -1322,26 +1350,48 @@ fn start_windows_media_key_poller(app: AppHandle) {
                         } else if header.dw_type == RIM_TYPEHID && payload.len() >= 9 {
                             // Logitech G HUB sanal HID Consumer Control (Usage Page 0x0C) raporlarını çözümle
                             // 0xB5 = Scan Next Track, 0xB6 = Scan Previous Track, 0xCD = Play/Pause, 0xB7 = Stop
+                            //
+                            // Eskiden raporun HER baytı taranıyordu: kulaklık/fare/klavye gibi
+                            // cihazların sıradan raporlarında (ses seviyesi, pil vb.) 0xCD/0xB7
+                            // değeri geçince şarkı kendi kendine duruyordu. Artık yalnızca kısa
+                            // tüketici raporlarında, rapor başında 16-bit (LE) kullanım kodu olarak
+                            // gelen değerler sayılır ve yalnızca basılma anında (edge) tetiklenir.
+                            let size_hid =
+                                u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]])
+                                    as usize;
+                            let count =
+                                u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]])
+                                    as usize;
                             let raw_data = &payload[8..];
-                            for &byte in raw_data {
-                                match byte {
-                                    0xB5 => {
+                            if (2..=8).contains(&size_hid) && count >= 1 {
+                                for report in raw_data.chunks_exact(size_hid).take(count) {
+                                    let mut pressed: u32 = 0;
+                                    // Kullanım kodu rapor kimliğinden sonra (1) ya da kimliksiz (0) başlar
+                                    for off in [0usize, 1] {
+                                        if off + 1 >= report.len() {
+                                            continue;
+                                        }
+                                        let usage = u16::from_le_bytes([report[off], report[off + 1]]);
+                                        pressed |= match usage {
+                                            0x00B5 => 1,
+                                            0x00B6 => 2,
+                                            0x00B7 => 4,
+                                            0x00CD => 8,
+                                            _ => 0,
+                                        };
+                                    }
+                                    let was = HID_HELD
+                                        .swap(pressed, std::sync::atomic::Ordering::AcqRel);
+                                    let fresh = pressed & !was;
+                                    if fresh & 1 != 0 {
                                         emit_media_action("next");
-                                        break;
-                                    }
-                                    0xB6 => {
+                                    } else if fresh & 2 != 0 {
                                         emit_media_action("prev");
-                                        break;
-                                    }
-                                    0xCD => {
+                                    } else if fresh & 8 != 0 {
                                         emit_media_action("playpause");
-                                        break;
-                                    }
-                                    0xB7 => {
+                                    } else if fresh & 4 != 0 {
                                         emit_media_action("stop");
-                                        break;
                                     }
-                                    _ => {}
                                 }
                             }
                         }
@@ -1516,6 +1566,7 @@ pub fn run() {
             artist_page,
             update_discord_presence,
             clear_discord_presence,
+            set_media_playback_status,
             load_library,
             save_library,
             check_for_updates,

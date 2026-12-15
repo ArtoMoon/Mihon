@@ -1,6 +1,6 @@
 {
-  "version": "2.2.1",
+  "version": "2.3.0",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.2.1 — Album/artist artwork that sometimes stayed blank (especially in fullscreen) now always loads, with automatic fallbacks and retries"
+  "notes": "Mihon v2.3.0 — Themes page with 9 color themes and a custom color, background pre-download of upcoming songs, and a fix for songs randomly stopping by themselves"
 }

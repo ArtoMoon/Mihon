@@ -360,7 +360,9 @@ pub async fn ensure_audio(cache_dir: &Path, id: &str) -> Result<PathBuf, String>
     };
 
     if already_downloading {
-        for _ in 0..400 {
+        // Önceden indirme (prefetch) yavaş olabilir: 60 sn sonra pes edip "indirilemedi" deyip
+        // şarkıyı atlamak yerine, indirme bitene kadar (en fazla ~5,5 dk: iki yt-dlp denemesinin zaman aşımı toplamı) bekle.
+        for _ in 0..2200 {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             let still_running = inflight_set()
                 .lock()
@@ -447,6 +449,18 @@ fn promote_staged_file(staged: &Path, cache_dir: &Path, id: &str) -> Result<Path
     }
 }
 
+/// Takılı kalan bir yt-dlp süreci indirmeyi (ve bekleyen tüm istekleri) sonsuza dek kilitlemesin.
+const YTDLP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
+
+async fn run_with_timeout(
+    fut: impl std::future::Future<Output = std::io::Result<std::process::Output>>,
+) -> Result<std::process::Output, String> {
+    match tokio::time::timeout(YTDLP_TIMEOUT, fut).await {
+        Ok(res) => res.map_err(|e| format!("yt-dlp çalıştırılamadı: {e}")),
+        Err(_) => Err("İndirme zaman aşımına uğradı".into()),
+    }
+}
+
 async fn download_audio_inner(cache_dir: &Path, id: &str) -> Result<PathBuf, String> {
     tokio::fs::create_dir_all(cache_dir)
         .await
@@ -493,11 +507,14 @@ async fn download_audio_inner(cache_dir: &Path, id: &str) -> Result<PathBuf, Str
         .arg(&url)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .output()
+        .kill_on_drop(true)
+        .output();
+    // İlk deneme başarısız olur ya da zaman aşımına uğrarsa yedek denemeye geç
+    let first_ok = run_with_timeout(output)
         .await
-        .map_err(|e| format!("yt-dlp çalıştırılamadı: {e}"))?;
+        .is_ok_and(|o| o.status.success());
 
-    if output.status.success() {
+    if first_ok {
         if let Some(staged) = find_staged_complete(&tmp_dir, &stem) {
             let final_path = promote_staged_file(&staged, cache_dir, id)?;
             cleanup_staging(&tmp_dir, &stem);
@@ -536,9 +553,9 @@ async fn download_audio_inner(cache_dir: &Path, id: &str) -> Result<PathBuf, Str
         .arg(&url)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .output()
-        .await
-        .map_err(|e| format!("yt-dlp çalıştırılamadı: {e}"))?;
+        .kill_on_drop(true)
+        .output();
+    let fallback = run_with_timeout(fallback).await?;
 
     if !fallback.status.success() {
         cleanup_staging(&tmp_dir, &fallback_stem);
