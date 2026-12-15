@@ -171,7 +171,36 @@ async fn launcher(cache_dir: &Path) -> Result<&'static Launcher, String> {
 
 /// Uygulama açıldığında arka planda ses motorunu (yt-dlp) hazırlar.
 pub async fn warmup_launcher(cache_dir: &Path) {
-    let _ = launcher(cache_dir).await;
+    if let Ok((prog, pre)) = launcher(cache_dir).await {
+        self_update_managed(cache_dir, prog, pre).await;
+    }
+}
+
+/// Uygulamanın indirdiği yt-dlp.exe'yi günde en fazla bir kez kendini güncellemeye zorlar.
+/// YouTube sık değişiyor; eski bir yt-dlp bir gün aniden hiçbir şarkıyı indiremez hale gelir.
+/// Yalnızca uygulamanın kendi yönettiği kopyaya dokunulur (kullanıcının yt-dlp'sine değil).
+async fn self_update_managed(cache_dir: &Path, prog: &str, pre: &[String]) {
+    let bin_dir = cache_dir.parent().unwrap_or(cache_dir).join("bin");
+    if !pre.is_empty() || !Path::new(prog).starts_with(&bin_dir) {
+        return;
+    }
+    let marker = bin_dir.join("last-update-check");
+    let fresh = std::fs::metadata(&marker)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < std::time::Duration::from_secs(24 * 3600));
+    if fresh {
+        return;
+    }
+    let _ = std::fs::write(&marker, b"");
+    let update = command(prog)
+        .arg("-U")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(120), update).await;
 }
 
 fn find_cached(dir: &Path, id: &str) -> Option<PathBuf> {
@@ -482,8 +511,9 @@ async fn download_audio_inner(cache_dir: &Path, id: &str) -> Result<PathBuf, Str
     let output = command(prog)
         .args(pre)
         .args([
-            "--extractor-args",
-            "youtube:player_client=android,ios,web",
+            // İstemci zorlanmaz: YouTube android/ios/web istemcilerinde ses bağlantılarını
+            // kapattı ("Requested format is not available"). yt-dlp'nin kendi varsayılan
+            // istemci seçimi YouTube'daki değişikliklere göre güncel tutuluyor.
             "-f",
             "600/249/139/599/250/ba[abr<=70]/ba/b",
             "-S",
@@ -530,10 +560,8 @@ async fn download_audio_inner(cache_dir: &Path, id: &str) -> Result<PathBuf, Str
     let fallback = command(prog)
         .args(pre)
         .args([
-            "--extractor-args",
-            "youtube:player_client=android,ios,web",
             "-f",
-            "ba/worst",
+            "ba/b/worst",
             "-S",
             "+size",
             "--retries",

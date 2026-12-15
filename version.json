@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
+  "version": "2.4.1",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.4.0 — New top bar (navbar) layout option on the Themes page and a World Music Genres page with 251 genres to try"
+  "notes": "Mihon v2.4.1 — Fixes \"Requested format is not available\" download errors (songs would not play) and tidies the sidebar status row"
 }

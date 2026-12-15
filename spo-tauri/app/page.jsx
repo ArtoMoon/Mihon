@@ -576,7 +576,7 @@ export default function HeliosApp() {
   prefetchCountRef.current = prefetchCount;
   const changePrefetchCount = useCallback((delta) => {
     setPrefetchCount((prev) => {
-      const next = (prev + delta + 10) % 10; // 0..9 arasında döner
+      const next = Math.min(9, Math.max(0, prev + delta)); // 0..9
       try {
         localStorage.setItem("prefetch_count", JSON.stringify(next));
       } catch {
@@ -1020,7 +1020,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.4.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.4.1"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -2216,7 +2216,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.4.0"}`}
+                      : `v${updateInfo?.current_version || "2.4.1"}`}
                   </button>
                   <button
                     type="button"
@@ -2510,7 +2510,7 @@ export default function HeliosApp() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between px-0.5 text-[11px] text-th-muted2">
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2522,48 +2522,65 @@ export default function HeliosApp() {
                         : "Discord Rich Presence kapatıldı"
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 text-th-muted hover:text-white transition-colors"
-                  title="Discord Rich Presence Aç/Kapat"
+                  className="h-8 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] inline-flex items-center justify-center gap-1.5 text-th-muted hover:text-white transition-colors"
+                  title={`Discord Rich Presence: ${
+                    discordEnabled
+                      ? discordConnected
+                        ? "açık, bağlı"
+                        : "açık, Discord bekleniyor"
+                      : "kapalı"
+                  } (tıkla: aç/kapat)`}
                 >
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       discordEnabled && discordConnected
                         ? "bg-th-accent"
                         : discordEnabled
-                        ? "bg-th-accent/60"
+                        ? "bg-th-accent/50"
                         : "bg-white/20"
                     }`}
                   />
-                  <span>Discord RPC</span>
+                  <span>RPC</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => changePrefetchCount(1)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    changePrefetchCount(-1);
-                  }}
-                  className="inline-flex items-center gap-1 text-th-muted hover:text-white transition-colors tabular-nums"
-                  title="Arka planda önceden indirilecek sonraki şarkı sayısı (sol tık: artır, sağ tık: azalt, 0 = kapalı)"
+                <div
+                  className="h-8 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between px-1 text-th-muted tabular-nums"
+                  title={`Arka planda önden indirilecek şarkı sayısı: ${prefetchCount} (0 = kapalı)`}
                 >
-                  <span>Önden indir:</span>
-                  <span className="text-white font-semibold">{prefetchCount}</span>
-                </button>
-
-                <div className="flex items-center gap-1.5">
-                  <span title={`${cacheStats.files} şarkı önbellekte`}>
-                    {formatBytes(cacheStats.bytes)}
+                  <button
+                    type="button"
+                    onClick={() => changePrefetchCount(-1)}
+                    className="w-5 h-5 rounded flex items-center justify-center hover:bg-white/10 hover:text-white transition-colors"
+                    aria-label="Önden indirmeyi azalt"
+                  >
+                    <Minus size={11} />
+                  </button>
+                  <span className="inline-flex items-center gap-1">
+                    <Download size={11} className="opacity-70" />
+                    <span className="text-white font-semibold">{prefetchCount}</span>
                   </span>
                   <button
                     type="button"
-                    onClick={() => setIsResetModalOpen(true)}
-                    className="text-th-muted2 hover:text-rose-400 transition-colors"
-                    title="Tüm Verileri ve Önbelleği Temizle"
+                    onClick={() => changePrefetchCount(1)}
+                    className="w-5 h-5 rounded flex items-center justify-center hover:bg-white/10 hover:text-white transition-colors"
+                    aria-label="Önden indirmeyi artır"
                   >
-                    <Trash2 size={12} />
+                    <Plus size={11} />
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsResetModalOpen(true)}
+                  className="group h-8 rounded-lg bg-white/[0.03] hover:bg-rose-500/10 border border-white/[0.06] hover:border-rose-400/30 inline-flex items-center justify-center gap-1.5 text-th-muted hover:text-rose-300 transition-colors tabular-nums"
+                  title={`${cacheStats.files} şarkı önbellekte (${formatBytes(
+                    cacheStats.bytes
+                  )}). Tıkla: verileri ve önbelleği temizle`}
+                >
+                  <HardDrive size={11} className="opacity-70 group-hover:hidden" />
+                  <Trash2 size={11} className="hidden group-hover:block" />
+                  <span>{formatBytes(cacheStats.bytes)}</span>
+                </button>
               </div>
             </div>
           </aside>
@@ -2616,7 +2633,7 @@ export default function HeliosApp() {
                   >
                     {updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.4.0"}`}
+                      : `v${updateInfo?.current_version || "2.4.1"}`}
                   </button>
                 </div>
 
