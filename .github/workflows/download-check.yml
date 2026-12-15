@@ -1,0 +1,53 @@
+# Her gün Mihon'un şarkı indirme yolunu dener: YouTube (uygulamanın kullandığı yt-dlp ayarlarıyla)
+# ve Audius. Bir şey bozulursa iş kırmızı olur ve GitHub depo sahibine e-posta gönderir,
+# böylece kullanıcılar şikâyet etmeden sorun fark edilir.
+name: Download check
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get latest yt-dlp (the app updates its copy daily too)
+        run: |
+          curl -sSL -o yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          ./yt-dlp.exe --version
+
+      - name: YouTube download (same format arguments as the app)
+        run: |
+          fail=0
+          for id in dQw4w9WgXcQ kJQP7kiw5Fk; do
+            if ./yt-dlp.exe -f "600/249/139/599/250/ba[abr<=70]/ba/b" -S "+size,+abr" \
+                 --no-playlist --no-warnings -o "yt_${id}.%(ext)s" "https://www.youtube.com/watch?v=${id}" 2> err.txt; then
+              echo "OK  $id"
+            elif grep -qiE "confirm you.?re not a bot|Sign in to confirm" err.txt; then
+              # YouTube GitHub sunucularını bot sanıp engelleyebilir; bu uygulamanın sorunu değil
+              echo "::warning::YouTube blocked the CI runner for $id (bot check); cannot test from CI today"
+              cat err.txt
+            else
+              echo "::error::YouTube download failed for $id"
+              cat err.txt
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Audius search and stream
+        run: |
+          id=$(curl -sSf "https://api.audius.co/v1/tracks/search?query=lofi&app_name=Mihon&limit=1" \
+                | python -c "import json,sys; print(json.load(sys.stdin)['data'][0]['id'])")
+          echo "Audius track: $id"
+          size=$(curl -sSfL "https://api.audius.co/v1/tracks/${id}/stream?app_name=Mihon" -r 0-200000 -o audius.part -w "%{size_download}")
+          echo "Downloaded $size bytes"
+          test "$size" -gt 20000

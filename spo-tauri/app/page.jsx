@@ -69,387 +69,31 @@ import {
   saveTheme,
 } from "./themes";
 
-// ============================================================================
-// Ana Sayfa Koleksiyon & AI Discovery Kartları
-// ============================================================================
-const COLLECTIONS = [
-  {
-    id: "global-hits",
-    title: "COSMIC DRIFT",
-    subtitle: "Global Hit & Trend 2026",
-    query: "top global hits 2026",
-    gradient: "from-sky-500 via-indigo-600 to-purple-800",
-    badge: "SMART PLAYLIST",
-    icon: Flame,
-    cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&q=80",
-  },
-  {
-    id: "tr-pop",
-    title: "NEON PULSE",
-    subtitle: "Türkçe Pop & Hit",
-    query: "türkçe pop hit şarkılar 2026",
-    gradient: "from-cyan-500 via-purple-600 to-indigo-900",
-    badge: "POPÜLER MİKS",
-    icon: Sparkles,
-    cover: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&q=80",
-  },
-  {
-    id: "synthwave",
-    title: "STARGAZER",
-    subtitle: "Nightdrive Synthwave",
-    query: "synthwave retrowave nightdrive mix",
-    gradient: "from-fuchsia-600 via-purple-700 to-slate-900",
-    badge: "RETROWAVE",
-    icon: Zap,
-    cover: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&q=80",
-  },
-  {
-    id: "lofi-focus",
-    title: "ASTRAL FOCUS",
-    subtitle: "Lo-Fi Derin Odak",
-    query: "lofi hip hop chill beats study",
-    gradient: "from-teal-500 via-cyan-700 to-slate-900",
-    badge: "CHILL AI",
-    icon: Headphones,
-    cover: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&q=80",
-  },
-];
+import {
+  COLLECTIONS,
+  GENRE_PILLS,
+  FEATURED_ARTISTS,
+  QUICK_CHIPS,
+  PLAYBACK_SPEEDS,
+} from "./lib/catalog";
+import {
+  splitArtists,
+  searchMemoryCache,
+  tauriInvoke,
+  toAssetUrl,
+  formatTime,
+  prepareArgs,
+  formatBytes,
+  parseLrcLyrics,
+  getTrackCover,
+} from "./lib/utils";
+import { TrackArtwork, BlurredCoverBackdrop, TrackSkeletonList } from "./components/Artwork";
+import GenresView from "./components/GenresView";
+import ThemesView from "./components/ThemesView";
 
-const GENRE_PILLS = [
-  {
-    id: "tr-pop",
-    label: "Türkçe Pop",
-    query: "türkçe pop hit şarkılar 2026",
-    style:
-      "border-sky-400/60 bg-sky-500/15 text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.28)] hover:bg-sky-500/25 hover:border-sky-300",
-  },
-  {
-    id: "alt-rock",
-    label: "Alternatif Rock",
-    query: "türkçe alternatif rock en iyiler",
-    style:
-      "border-purple-400/60 bg-purple-500/15 text-purple-100 shadow-[0_0_16px_rgba(168,85,247,0.28)] hover:bg-purple-500/25 hover:border-purple-300",
-  },
-  {
-    id: "tr-rap",
-    label: "Türkçe Rap",
-    query: "türkçe rap hit şarkılar",
-    style:
-      "border-pink-400/60 bg-pink-500/15 text-pink-100 shadow-[0_0_16px_rgba(244,114,182,0.28)] hover:bg-pink-500/25 hover:border-pink-300",
-  },
-  {
-    id: "synthwave",
-    label: "Synthwave",
-    query: "synthwave retrowave nightdrive mix",
-    style:
-      "border-indigo-400/60 bg-indigo-500/15 text-indigo-100 shadow-[0_0_16px_rgba(129,140,248,0.28)] hover:bg-indigo-500/25 hover:border-indigo-300",
-  },
-  {
-    id: "anadolu-rock",
-    label: "Anadolu Rock",
-    query: "anadolu rock efsaneleri",
-    style:
-      "border-emerald-400/60 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_rgba(52,211,153,0.32)] hover:bg-emerald-500/25 hover:border-emerald-300",
-  },
-  {
-    id: "lofi",
-    label: "Lo-Fi Chill",
-    query: "lofi hip hop chill beats",
-    style:
-      "border-cyan-400/50 bg-cyan-500/15 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)] hover:bg-cyan-500/25 hover:border-cyan-300",
-  },
-  {
-    id: "acoustic",
-    label: "Akustik",
-    query: "türkçe akustik şarkılar",
-    style:
-      "border-violet-400/50 bg-violet-500/15 text-violet-100 shadow-[0_0_16px_rgba(139,92,246,0.25)] hover:bg-violet-500/25 hover:border-violet-300",
-  },
-];
-
-const FEATURED_ARTISTS = [
-  {
-    name: "Adamlar",
-    sub: "ALTERNATİF ROCK",
-    avatar: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=240&q=80",
-  },
-  {
-    name: "Semicenk",
-    sub: "TÜRKÇE POP",
-    avatar: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=240&q=80",
-  },
-  {
-    name: "Funda Arar",
-    sub: "POP & ARABESK",
-    avatar: "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=240&q=80",
-  },
-  {
-    name: "The Weeknd",
-    sub: "SYNTH POP",
-    avatar: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=240&q=80",
-  },
-  {
-    name: "Duman",
-    sub: "ROCK EFSANESİ",
-    avatar: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=240&q=80",
-  },
-  {
-    name: "Sezen Aksu",
-    sub: "TÜRKÇE POP",
-    avatar: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=240&q=80",
-  },
-  {
-    name: "UZI",
-    sub: "TÜRKÇE RAP",
-    avatar: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=240&q=80",
-  },
-  {
-    name: "Motive",
-    sub: "MELODİK RAP",
-    avatar: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=240&q=80",
-  },
-];
-
-const QUICK_CHIPS = [
-  "UZI",
-  "Lvbel C5",
-  "The Weeknd",
-  "Motive",
-  "Sezen Aksu",
-  "Tarkan",
-  "Ati242",
-  "Ezhel",
-  "Daft Punk",
-];
-
-function splitArtists(artistStr) {
-  if (!artistStr) return [];
-  return artistStr
-    .split(/\s*(?:,|&|\bve\b|\bfeat\.?|\bft\.?|•|\/|;)\s*/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
-
-// ============================================================================
-// Tauri Köprüsü ve Yardımcılar
-// ============================================================================
-const searchMemoryCache = new Map();
-
-async function tauriInvoke(cmd, args = {}) {
-  if (typeof window !== "undefined" && window.__TAURI__?.core?.invoke) {
-    return window.__TAURI__.core.invoke(cmd, args);
-  }
-  throw new Error("Tauri arka ucu bulunamadı");
-}
-
-function toAssetUrl(filePath) {
-  if (typeof window !== "undefined" && window.__TAURI__?.core?.convertFileSrc) {
-    return window.__TAURI__.core.convertFileSrc(filePath);
-  }
-  return filePath;
-}
-
-function formatTime(sec) {
-  if (!Number.isFinite(sec) || sec < 0) sec = 0;
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function formatBytes(bytes) {
-  if (!bytes || bytes <= 0) return "0 MB";
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(0)} MB`;
-}
-
-function parseLrcLyrics(lrcText) {
-  if (!lrcText || typeof lrcText !== "string") return [];
-  const lines = lrcText.split(/\r?\n/);
-  const parsed = [];
-  const tagRegex = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
-
-  for (const rawLine of lines) {
-    const timestamps = [];
-    let match;
-    tagRegex.lastIndex = 0;
-    while ((match = tagRegex.exec(rawLine)) !== null) {
-      const mins = parseInt(match[1], 10);
-      const secs = parseInt(match[2], 10);
-      const fracStr = match[3] || "0";
-      const frac =
-        parseInt(fracStr, 10) / Math.pow(10, fracStr.length);
-      timestamps.push(mins * 60 + secs + frac);
-    }
-    const text = rawLine.replace(tagRegex, "").trim();
-    if (timestamps.length > 0 && text.length > 0) {
-      for (const time of timestamps) {
-        parsed.push({ time, text });
-      }
-    }
-  }
-  return parsed.sort((a, b) => a.time - b.time);
-}
-
-function getTrackCover(track) {
-  if (!track) return "";
-  if (track.thumbnail && track.thumbnail.trim().length > 0) {
-    return track.thumbnail;
-  }
-  if (track.id && track.id.length === 11 && !track.id.startsWith("sp:")) {
-    return `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`;
-  }
-  return "";
-}
-
-// ============================================================================
-// Albüm Kapağı Bileşeni (Skeleton + Yedek Kapak + Fallback İkon Destekli)
-// ============================================================================
-// Bir parça için denenecek kapak adresleri, en iyiden en güvenliye
-function getCoverSources(track) {
-  const list = [];
-  const push = (u) => {
-    if (u && !list.includes(u)) list.push(u);
-  };
-  push(getTrackCover(track));
-  if (track?.id && track.id.length === 11 && !track.id.startsWith("sp:")) {
-    push(`https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`);
-    push(`https://i.ytimg.com/vi/${track.id}/mqdefault.jpg`);
-  }
-  return list;
-}
-
-const ARTWORK_RETRY_DELAYS = [2500, 8000];
-
-function TrackArtwork({ track, className = "w-11 h-11 rounded-xl", iconSize = 18 }) {
-  const sources = getCoverSources(track);
-  const sourcesKey = sources.join("|");
-
-  // Durum hangi adres listesine ait olduğunu da taşır; liste değişince (başka şarkı) eski
-  // durum otomatik geçersiz sayılır. Önceden sıfırlama bir useEffect'teydi: önbellekteki
-  // görselin `load` olayı efektten ÖNCE gelirse efekt onu "yüklenmedi"ye geri çekiyor ve
-  // görsel sonsuza dek görünmez kalıyordu (özellikle tam ekranda).
-  const [state, setState] = useState({ key: sourcesKey, idx: 0, loadedSrc: "", retries: 0 });
-  const current = state.key === sourcesKey ? state : { key: sourcesKey, idx: 0, loadedSrc: "", retries: 0 };
-  const activeSrc = sources[current.idx] || "";
-  const loaded = !!activeSrc && current.loadedSrc === activeSrc;
-  const imgRef = useRef(null);
-
-  const markLoaded = useCallback(
-    (src) => setState((s) => ({ ...(s.key === sourcesKey ? s : current), key: sourcesKey, loadedSrc: src })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sourcesKey]
-  );
-
-  // Önbellekten gelen görsel, olay dinleyicisi bağlanmadan tamamlanmış olabilir
-  useEffect(() => {
-    const img = imgRef.current;
-    if (img && activeSrc && img.complete && img.naturalWidth > 0 && !loaded) {
-      markLoaded(activeSrc);
-    }
-  }, [activeSrc, loaded, markLoaded]);
-
-  // Tüm adresler başarısız olduysa (ağ kesintisi / anlık sınırlama) birkaç kez yeniden dene
-  const exhausted = sources.length > 0 && current.idx >= sources.length;
-  useEffect(() => {
-    if (!exhausted || current.retries >= ARTWORK_RETRY_DELAYS.length) return;
-    const t = setTimeout(() => {
-      setState((s) =>
-        s.key === sourcesKey ? { ...s, idx: 0, loadedSrc: "", retries: s.retries + 1 } : s
-      );
-    }, ARTWORK_RETRY_DELAYS[current.retries]);
-    return () => clearTimeout(t);
-  }, [exhausted, current.retries, sourcesKey]);
-
-  return (
-    <div
-      className={`relative overflow-hidden bg-zinc-800/80 border border-white/10 shrink-0 flex items-center justify-center ${className}`}
-    >
-      {!loaded && activeSrc && (
-        <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-zinc-700/60 via-zinc-800/60 to-zinc-700/60" />
-      )}
-      {activeSrc ? (
-        <img
-          key={`${activeSrc}#${current.retries}`}
-          ref={imgRef}
-          src={activeSrc}
-          alt={track?.title || "Kapak"}
-          referrerPolicy="no-referrer"
-          decoding="async"
-          onLoad={() => markLoaded(activeSrc)}
-          onError={() =>
-            setState((s) => {
-              const base = s.key === sourcesKey ? s : current;
-              // Yalnızca hâlâ bu adresi gösteriyorsak bir sonrakine geç
-              if (sources[base.idx] !== activeSrc) return base;
-              return { ...base, key: sourcesKey, idx: base.idx + 1, loadedSrc: "" };
-            })
-          }
-          className={`w-full h-full object-cover transition-opacity duration-200 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
-        />
-      ) : (
-        <Music2 size={iconSize} className="text-orange-400/80" />
-      )}
-    </div>
-  );
-}
-
-// Tam ekran gibi yerlerde bulanık arka plan: CSS background-image hata verdiğinde yedeğe
-// geçemiyordu; bu bileşen kapakla aynı yedek zincirini kullanır, hiçbiri yüklenmezse gizlenir.
-function BlurredCoverBackdrop({ track, className = "" }) {
-  const sources = getCoverSources(track);
-  const sourcesKey = sources.join("|");
-  const [failed, setFailed] = useState({ key: sourcesKey, idx: 0 });
-  const idx = failed.key === sourcesKey ? failed.idx : 0;
-  const src = sources[idx];
-  if (!src) return null;
-  return (
-    <img
-      key={src}
-      src={src}
-      alt=""
-      aria-hidden="true"
-      referrerPolicy="no-referrer"
-      decoding="async"
-      onError={() => setFailed({ key: sourcesKey, idx: idx + 1 })}
-      className={`pointer-events-none absolute inset-0 w-full h-full object-cover ${className}`}
-    />
-  );
-}
-
-// ============================================================================
-// Skeleton Yükleme Satırları
-// ============================================================================
-function TrackSkeletonList({ count = 8 }) {
-  return (
-    <div className="space-y-2">
-      {Array.from({ length: count }).map((_, i) => (
-        <div
-          key={i}
-          className="flex items-center gap-4 px-4 py-3 rounded-2xl bg-white/[0.02] border border-white/[0.04] animate-pulse"
-        >
-          <div className="w-6 h-4 rounded bg-white/10" />
-          <div className="w-12 h-12 rounded-xl bg-white/10 shrink-0" />
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="h-3.5 w-48 max-w-[60%] rounded-full bg-white/15" />
-            <div className="h-2.5 w-32 max-w-[40%] rounded-full bg-white/10" />
-          </div>
-          <div className="hidden md:block h-3 w-28 rounded-full bg-white/10" />
-          <div className="h-3 w-12 rounded-full bg-white/10" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ============================================================================
-// Ana Helios Uygulaması
-// ============================================================================
 export default function HeliosApp() {
   // Gezinme & Görünüm
+  const [searchSource, setSearchSource] = useState("youtube"); // "youtube" | "audius"
   const [activeView, setActiveView] = useState("home"); // "home" | "artist" | "recommendations" | "liked" | "recent" | "playlists" | "playlist-detail" | "themes"
 
   // ---- Renk teması ----
@@ -662,6 +306,9 @@ export default function HeliosApp() {
 
   const libraryLoadedRef = useRef(false);
   const lastSavedPosRef = useRef(0);
+  const lastDiskSaveRef = useRef(0);
+  const searchTokenRef = useRef(0);
+  const lastSearchQueryRef = useRef("");
   const resumePendingRef = useRef(null);
 
   // localStorage + Kalıcı Disk Kütüphanesi (library.json) yükleme & kurtarma + Son Şarkıdan Devam Etme
@@ -745,7 +392,7 @@ export default function HeliosApp() {
           };
 
           // Arka planda ses dosyasını hazırla ve <audio> etiketine bağla ki Play'e basınca kaldığı saniyeden anında devam etsin
-          tauriInvoke("prepare_track", { id: fallbackTrack.id })
+          tauriInvoke("prepare_track", prepareArgs(fallbackTrack))
             .then((localPath) => {
               const audio = audioRef.current;
               if (
@@ -768,8 +415,10 @@ export default function HeliosApp() {
   }, []);
 
   // Kütüphane ve son şarkı durumu değiştiğinde diske (`library.json`) ve localStorage'a kalıcı olarak kaydet
+  // toDisk=false: yalnızca localStorage (ucuz). Diske (`library.json`, tüm kütüphane) yazmak
+  // pahalı olduğu için çalarken en fazla 30 sn'de bir, duraklatınca ve şarkı değişince yazılır.
   const persistPlaybackState = useCallback(
-    (overrideTime) => {
+    (overrideTime, toDisk = true) => {
       if (!libraryLoadedRef.current || !currentTrack) return;
       const pos =
         typeof overrideTime === "number"
@@ -790,6 +439,8 @@ export default function HeliosApp() {
       } catch {
         /* ignore */
       }
+      if (!toDisk) return;
+      lastDiskSaveRef.current = Date.now();
       tauriInvoke("save_library", {
         data: {
           custom_playlists: customPlaylists,
@@ -848,14 +499,16 @@ export default function HeliosApp() {
   }, []);
 
   // Arama Fonksiyonu (Skeleton + Önbellek + İlk 2 Şarkıyı Otomatik Prefetch)
+  // source: "youtube" (varsayılan) ya da "audius" (bağımsız sanatçılar, tam uzunlukta)
   const performSearch = useCallback(
-    async (query, title, sub) => {
+    async (query, title, sub, source = "youtube") => {
       const clean = query.trim();
       if (!clean) return;
       if (title) setSectionTitle(title);
       if (sub) setSectionSub(sub);
+      const searchToken = ++searchTokenRef.current;
 
-      const cacheKey = clean.toLowerCase();
+      const cacheKey = `${source === "audius" ? "audius:" : ""}${clean.toLowerCase()}`;
       if (searchMemoryCache.has(cacheKey)) {
         const cached = searchMemoryCache.get(cacheKey);
         setTracks(cached);
@@ -865,15 +518,19 @@ export default function HeliosApp() {
 
       setIsLoadingTracks(true);
       try {
-        const results = await tauriInvoke("search", { query: clean });
+        const results = await tauriInvoke(source === "audius" ? "search_audius" : "search", {
+          query: clean,
+        });
         const list = Array.isArray(results) ? results : [];
         searchMemoryCache.set(cacheKey, list);
+        if (searchToken !== searchTokenRef.current) return; // daha yeni bir arama başladı
         setTracks(list);
       } catch (err) {
+        if (searchToken !== searchTokenRef.current) return;
         showToast(`Arama hatası: ${err?.message || err}`, true);
         setTracks([]);
       } finally {
-        setIsLoadingTracks(false);
+        if (searchToken === searchTokenRef.current) setIsLoadingTracks(false);
       }
     },
     [showToast]
@@ -1020,7 +677,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.4.1"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.5.0"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -1099,7 +756,7 @@ export default function HeliosApp() {
         if (fresh.length === 0) return prev;
         appendedList = [...prev, ...fresh];
         if (fresh[0]?.id) {
-          tauriInvoke("prepare_track", { id: fresh[0].id }).catch(() => {});
+          tauriInvoke("prepare_track", prepareArgs(fresh[0])).catch(() => {});
         }
         return appendedList;
       });
@@ -1157,7 +814,7 @@ export default function HeliosApp() {
       }
 
       try {
-        const localPath = await tauriInvoke("prepare_track", { id: track.id });
+        const localPath = await tauriInvoke("prepare_track", prepareArgs(track));
         if (token !== loadTokenRef.current) return;
 
         audio.src = toAssetUrl(localPath);
@@ -1175,9 +832,9 @@ export default function HeliosApp() {
         (async () => {
           for (const i of upcoming) {
             if (token !== loadTokenRef.current) return; // başka şarkıya geçildi
-            const id = targetQueue[i]?.id;
-            if (!id || id === track.id) continue;
-            await tauriInvoke("prepare_track", { id }).catch(() => {});
+            const next = targetQueue[i];
+            if (!next?.id || next.id === track.id) continue;
+            await tauriInvoke("prepare_track", prepareArgs(next)).catch(() => {});
           }
         })();
       } catch (err) {
@@ -1257,7 +914,7 @@ export default function HeliosApp() {
             setQueue(newQueue);
             setQueueIndex(0);
             if (recList[0]?.id) {
-              tauriInvoke("prepare_track", { id: recList[0].id }).catch(() => {});
+              tauriInvoke("prepare_track", prepareArgs(recList[0])).catch(() => {});
             }
           } else {
             // Farklı bir şarkı için öneriye basıldıysa hemen ilk öneriden sonsuz radyoyu başlat!
@@ -1383,7 +1040,9 @@ export default function HeliosApp() {
 
   const handlePrev = useCallback(() => {
     const audio = audioRef.current;
-    if (audio && audio.currentTime > 3 && queue.length <= 1) {
+    // Şarkının 3. saniyesinden sonra "önceki" her zaman önce şarkıyı baştan başlatır
+    // (kuyrukta birden çok şarkı olsa bile); ikinci basış önceki şarkıya geçer.
+    if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       setCurrentTime(0);
       return;
@@ -1423,9 +1082,7 @@ export default function HeliosApp() {
     if (!audio.src) {
       setIsTrackLoading(true);
       try {
-        const localPath = await tauriInvoke("prepare_track", {
-          id: currentTrack.id,
-        });
+        const localPath = await tauriInvoke("prepare_track", prepareArgs(currentTrack));
         audio.src = toAssetUrl(localPath);
         audio.playbackRate = playbackRate;
         applyAudioSettings();
@@ -2134,14 +1791,14 @@ export default function HeliosApp() {
           playback_state: null,
         },
       }).catch(() => {});
-      await tauriInvoke("clear_cache").catch(() => {});
+      await tauriInvoke("clear_cache", { keepId: currentTrack?.id || null }).catch(() => {});
       await tauriInvoke("clear_discord_presence").catch(() => {});
       refreshCacheInfo();
       showToast("Tüm veriler ve önbellek temizlendi");
     } catch (e) {
       showToast(`Temizleme hatası: ${e}`, true);
     }
-  }, [refreshCacheInfo, showToast]);
+  }, [refreshCacheInfo, showToast, currentTrack?.id]);
 
   const nonEmptyPlaylists = useMemo(
     () => customPlaylists.filter((pl) => Array.isArray(pl.tracks) && pl.tracks.length > 0),
@@ -2216,7 +1873,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.4.1"}`}
+                      : `v${updateInfo?.current_version || "2.5.0"}`}
                   </button>
                   <button
                     type="button"
@@ -2633,7 +2290,7 @@ export default function HeliosApp() {
                   >
                     {updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.4.1"}`}
+                      : `v${updateInfo?.current_version || "2.5.0"}`}
                   </button>
                 </div>
 
@@ -2805,10 +2462,12 @@ export default function HeliosApp() {
                 if (!searchQuery.trim()) return;
                 setHasSearched(true);
                 setActiveView("home");
+                lastSearchQueryRef.current = searchQuery.trim();
                 performSearch(
                   searchQuery,
                   `“${searchQuery.trim()}”`,
-                  "Anlık arama sonuçları"
+                  "Anlık arama sonuçları",
+                  searchSource
                 );
               }}
               className="flex items-center gap-2.5 w-full max-w-sm min-w-[120px] h-9 px-3.5 rounded-[11px] bg-white/[0.04] focus-within:bg-th-surface2 border border-white/[0.065] focus-within:border-th-accent/40 transition-all"
@@ -2991,7 +2650,10 @@ export default function HeliosApp() {
                   <Square size={11} />
                 </button>
                 <button
-                  onClick={() => tauriInvoke("close_window").catch(() => {})}
+                  onClick={() => {
+                    persistPlaybackState();
+                    tauriInvoke("close_window").catch(() => {});
+                  }}
                   className="w-7 h-7 rounded-md hover:bg-rose-600/80 flex items-center justify-center text-th-muted hover:text-white transition-colors"
                   title="Kapat"
                 >
@@ -3415,362 +3077,31 @@ export default function HeliosApp() {
             )}
 
             {/* DÜNYA MÜZİK TÜRLERİ */}
-            {activeView === "genres" && (() => {
-              const q = genreFilter.trim().toLocaleLowerCase("tr");
-              const regions = GENRE_REGIONS.filter((reg) => genreRegion === "all" || reg.id === genreRegion)
-                .map((reg) => ({
-                  ...reg,
-                  genres: q ? reg.genres.filter((g) => g.name.toLocaleLowerCase("tr").includes(q)) : reg.genres,
-                }))
-                .filter((reg) => reg.genres.length > 0);
-              const triedPct = Math.round((triedGenres.size / ALL_GENRES.length) * 100);
-              return (
-                <section className="space-y-6">
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
-                      <h1 className="font-display tracking-tight text-xl font-bold text-white flex items-center gap-2">
-                        <Globe size={20} className="text-th-accent" />
-                        Dünya Müzik Türleri
-                      </h1>
-                      <p className="text-xs text-th-muted mt-1">
-                        {ALL_GENRES.length} tür, {GENRE_REGIONS.length} bölge. Bir türe tıkla, hemen çalmaya başlasın.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-44">
-                        <div className="flex justify-between text-[11px] text-th-muted mb-1">
-                          <span>Denenen</span>
-                          <span className="text-white font-semibold tabular-nums">
-                            {triedGenres.size}/{ALL_GENRES.length}
-                          </span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                          <div className="h-full rounded-full bg-th-accent transition-all" style={{ width: `${triedPct}%` }} />
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={playRandomGenre}
-                        className="h-9 px-4 rounded-full bg-th-accent text-th-bg text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-                        title="Henüz denemediğin rastgele bir tür çal"
-                      >
-                        <Dices size={15} />
-                        Rastgele Tür
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Şu an denenen tür */}
-                  {genreNow && (
-                    <div className="rounded-2xl border border-th-accent/30 bg-th-accent/[0.06] p-4">
-                      <div className="flex items-center justify-between gap-3 mb-3">
-                        <div className="min-w-0">
-                          <div className="text-[11px] uppercase tracking-[0.08em] text-th-accent-soft font-semibold">Şimdi deniyorsun</div>
-                          <div className="text-lg font-bold text-white truncate">{genreNow.genre.name}</div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={playRandomGenre}
-                            className="h-8 px-3 rounded-full border border-white/15 text-xs font-semibold text-white hover:bg-white/[0.06] inline-flex items-center gap-1.5"
-                          >
-                            <Dices size={13} />
-                            Başka Tür
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setGenreNow(null)}
-                            className="w-8 h-8 rounded-full text-th-muted hover:text-white hover:bg-white/[0.06] flex items-center justify-center"
-                            title="Kapat"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      </div>
-                      {genreNow.loading ? (
-                        <div className="py-4 flex items-center gap-2 text-sm text-th-muted">
-                          <Loader2 size={16} className="animate-spin text-th-accent" />
-                          Şarkılar aranıyor...
-                        </div>
-                      ) : genreNow.error ? (
-                        <div className="py-2 text-sm text-rose-300">{genreNow.error}</div>
-                      ) : (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-1">
-                          {genreNow.tracks.slice(0, 10).map((t, i) => {
-                            const isCurrent = currentTrack?.id === t.id;
-                            return (
-                              <button
-                                key={`${t.id}_${i}`}
-                                type="button"
-                                onClick={() => playTrackAtIndex(genreNow.tracks, i)}
-                                className={`flex items-center gap-3 px-2 py-1.5 rounded-lg text-left transition-colors ${
-                                  isCurrent ? "bg-th-accent/15" : "hover:bg-white/[0.05]"
-                                }`}
-                              >
-                                <span className={`w-5 text-center text-xs tabular-nums ${isCurrent ? "text-th-accent" : "text-th-muted2"}`}>
-                                  {isCurrent ? <AudioLines size={13} className="inline" /> : i + 1}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <div className={`text-[13px] font-semibold truncate ${isCurrent ? "text-th-accent" : "text-white"}`}>{t.title}</div>
-                                  <div className="text-[11px] text-th-muted truncate">{t.artist}</div>
-                                </div>
-                                <span className="text-[11px] text-th-muted2 tabular-nums">{t.duration}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Bölge filtresi + arama */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[{ id: "all", name: "Tümü", hue: null }, ...GENRE_REGIONS].map((reg) => (
-                      <button
-                        key={reg.id}
-                        type="button"
-                        onClick={() => setGenreRegion(reg.id)}
-                        className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
-                          genreRegion === reg.id
-                            ? "bg-th-accent/20 border-th-accent/50 text-white"
-                            : "border-white/10 text-th-muted hover:text-white hover:border-white/25"
-                        }`}
-                      >
-                        {reg.name}
-                      </button>
-                    ))}
-                    <div className="ml-auto flex items-center gap-2 h-8 px-3 rounded-full bg-white/[0.04] border border-white/[0.065] focus-within:border-th-accent/40 w-56">
-                      <Search size={13} className="text-th-muted shrink-0" />
-                      <input
-                        value={genreFilter}
-                        onChange={(e) => setGenreFilter(e.target.value)}
-                        placeholder="Tür ara..."
-                        className="w-full bg-transparent text-xs text-th-fg placeholder:text-th-muted2 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {regions.length === 0 && (
-                    <div className="py-16 text-center text-sm text-th-muted">“{genreFilter}” ile eşleşen tür yok</div>
-                  )}
-
-                  {regions.map((reg) => {
-                    const tried = reg.genres.filter((g) => triedGenres.has(g.id)).length;
-                    return (
-                      <div key={reg.id} className="space-y-3">
-                        <div className="flex items-baseline gap-2">
-                          <h2 className="text-base font-semibold text-white">{reg.name}</h2>
-                          <span className="text-[11px] text-th-muted2 tabular-nums">
-                            {tried}/{reg.genres.length} denendi
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2.5">
-                          {reg.genres.map((g, gi) => {
-                            const isTried = triedGenres.has(g.id);
-                            const isNow = genreNow?.genre?.id === g.id;
-                            const hue = (reg.hue + gi * 9) % 360;
-                            return (
-                              <button
-                                key={g.id}
-                                type="button"
-                                onClick={() => playGenre(g)}
-                                className={`group relative h-16 rounded-xl px-3 text-left overflow-hidden border transition-all hover:-translate-y-0.5 ${
-                                  isNow ? "border-white/60 ring-2 ring-white/30" : "border-white/[0.08] hover:border-white/25"
-                                }`}
-                                style={{
-                                  background: `linear-gradient(135deg, hsl(${hue} 70% 45% / 0.55), hsl(${(hue + 40) % 360} 60% 25% / 0.35))`,
-                                }}
-                              >
-                                <span className="relative z-10 block text-[13px] font-bold text-white leading-tight pr-5">
-                                  {g.name}
-                                </span>
-                                {isTried && (
-                                  <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-white/90 text-black flex items-center justify-center" title="Denendi">
-                                    <Check size={10} strokeWidth={3} />
-                                  </span>
-                                )}
-                                <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-white text-black flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {isNow && genreNow?.loading ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </section>
-              );
-            })()}
+            {activeView === "genres" && (
+              <GenresView
+                currentTrack={currentTrack}
+                genreFilter={genreFilter}
+                setGenreFilter={setGenreFilter}
+                genreNow={genreNow}
+                setGenreNow={setGenreNow}
+                genreRegion={genreRegion}
+                setGenreRegion={setGenreRegion}
+                playGenre={playGenre}
+                playRandomGenre={playRandomGenre}
+                playTrackAtIndex={playTrackAtIndex}
+                triedGenres={triedGenres}
+              />
+            )}
 
             {/* TEMALAR */}
             {activeView === "themes" && (
-              <section className="space-y-6">
-                <div>
-                  <h1 className="font-display tracking-tight text-xl font-bold text-white">Temalar</h1>
-                  <p className="text-xs text-th-muted mt-1">
-                    Uygulamanın düzenini ve renklerini seç. Seçimin kaydedilir ve hemen uygulanır.
-                  </p>
-                </div>
-
-                {/* Düzen seçimi */}
-                <div className="space-y-3">
-                  <h2 className="text-sm font-semibold text-white">Düzen</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
-                    {[
-                      { id: "sidebar", name: "Kenar Çubuğu", desc: "Menü solda, dikey liste", icon: PanelLeft },
-                      { id: "navbar", name: "Üst Çubuk", desc: "Menü üstte sekmeler halinde, içerik tam genişlik", icon: PanelTop },
-                    ].map((opt) => {
-                      const active = layoutMode === opt.id;
-                      const Icon = opt.icon;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => selectLayout(opt.id)}
-                          className={`text-left rounded-2xl overflow-hidden border transition-all ${
-                            active ? "border-th-accent ring-2 ring-th-accent/40" : "border-white/10 hover:border-white/25"
-                          }`}
-                        >
-                          {/* Düzen önizlemesi */}
-                          <div className="h-28 bg-th-bg p-2.5">
-                            {opt.id === "sidebar" ? (
-                              <div className="h-full flex gap-2">
-                                <div className="w-1/4 rounded-md bg-th-surface p-1.5 space-y-1.5">
-                                  <div className="h-1.5 rounded-full w-3/4 bg-th-accent" />
-                                  <div className="h-1.5 rounded-full w-2/3 bg-th-muted/50" />
-                                  <div className="h-1.5 rounded-full w-2/3 bg-th-muted/50" />
-                                  <div className="h-1.5 rounded-full w-1/2 bg-th-muted/50" />
-                                </div>
-                                <div className="flex-1 flex flex-col gap-1.5">
-                                  <div className="h-3 rounded bg-white/[0.04]" />
-                                  <div className="flex-1 grid grid-cols-3 gap-1.5">
-                                    <div className="rounded bg-th-surface2" />
-                                    <div className="rounded bg-th-surface2" />
-                                    <div className="rounded bg-th-surface2" />
-                                  </div>
-                                  <div className="h-3 rounded bg-th-surface" />
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="h-full flex flex-col gap-1.5">
-                                <div className="h-4 rounded-md bg-th-surface flex items-center gap-1 px-1.5">
-                                  <div className="w-2 h-2 rounded-sm bg-th-accent" />
-                                  <div className="h-1.5 w-6 rounded-full bg-th-accent/60" />
-                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
-                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
-                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
-                                  <div className="ml-auto h-1.5 w-8 rounded-full bg-white/10" />
-                                </div>
-                                <div className="flex-1 grid grid-cols-4 gap-1.5">
-                                  <div className="rounded bg-th-surface2" />
-                                  <div className="rounded bg-th-surface2" />
-                                  <div className="rounded bg-th-surface2" />
-                                  <div className="rounded bg-th-surface2" />
-                                </div>
-                                <div className="h-3 rounded bg-th-surface" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="px-3 py-2.5 flex items-center gap-2.5 bg-white/[0.03]">
-                            <Icon size={15} className={active ? "text-th-accent" : "text-th-muted"} />
-                            <div className="flex-1 min-w-0">
-                              <div className="text-sm font-semibold text-white">{opt.name}</div>
-                              <div className="text-[11px] text-th-muted truncate">{opt.desc}</div>
-                            </div>
-                            {active && <Check size={15} className="text-th-accent" />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <h2 className="text-sm font-semibold text-white -mb-2">Renk</h2>
-
-                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-                  {THEMES.map((t) => {
-                    const active = themeId === t.id;
-                    const c = t.colors;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => selectTheme(t.id)}
-                        className={`group text-left rounded-2xl overflow-hidden border transition-all ${
-                          active
-                            ? "border-th-accent ring-2 ring-th-accent/40"
-                            : "border-white/10 hover:border-white/25"
-                        }`}
-                      >
-                        {/* Küçük önizleme: kenar çubuğu + içerik + oynat düğmesi */}
-                        <div className="h-28 flex" style={{ background: c.bg }}>
-                          <div className="w-1/3 p-2 space-y-1.5" style={{ background: c.surface }}>
-                            <div className="h-1.5 rounded-full w-3/4" style={{ background: c.accent }} />
-                            <div className="h-1.5 rounded-full w-2/3" style={{ background: c.muted, opacity: 0.6 }} />
-                            <div className="h-1.5 rounded-full w-1/2" style={{ background: c.muted, opacity: 0.6 }} />
-                          </div>
-                          <div className="flex-1 p-3 flex flex-col justify-between">
-                            <div className="space-y-1.5">
-                              <div className="h-2 rounded-full w-2/3" style={{ background: c.fg }} />
-                              <div className="h-1.5 rounded-full w-1/2" style={{ background: c.fg2, opacity: 0.7 }} />
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <div
-                                className="w-7 h-7 rounded-full flex items-center justify-center"
-                                style={{ background: c.accent }}
-                              >
-                                <Play size={12} fill={c.bg} color={c.bg} />
-                              </div>
-                              <div className="flex-1 h-1 rounded-full" style={{ background: c.surface2 }}>
-                                <div className="h-1 rounded-full w-2/5" style={{ background: c.accent }} />
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="px-3 py-2.5 flex items-center justify-between bg-white/[0.03]">
-                          <span className="text-sm font-semibold text-white">{t.name}</span>
-                          {active && <Check size={15} className="text-th-accent" />}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div
-                  className={`rounded-2xl border p-4 flex flex-wrap items-center gap-4 transition-all ${
-                    themeId === CUSTOM_THEME_ID
-                      ? "border-th-accent ring-2 ring-th-accent/40"
-                      : "border-white/10"
-                  }`}
-                >
-                  <label className="relative w-12 h-12 rounded-xl overflow-hidden cursor-pointer border border-white/15 shrink-0">
-                    <input
-                      type="color"
-                      value={customAccent}
-                      onChange={(e) => selectTheme(CUSTOM_THEME_ID, e.target.value)}
-                      className="absolute inset-0 w-[200%] h-[200%] -translate-x-1/4 -translate-y-1/4 cursor-pointer"
-                      aria-label="Özel tema rengi"
-                    />
-                  </label>
-                  <div className="flex-1 min-w-[180px]">
-                    <div className="text-sm font-semibold text-white flex items-center gap-2">
-                      Özel Renk
-                      {themeId === CUSTOM_THEME_ID && <Check size={15} className="text-th-accent" />}
-                    </div>
-                    <p className="text-xs text-th-muted mt-0.5">
-                      Kendi rengini seç; arka plan ve yazılar bu renge göre otomatik ayarlanır.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectTheme(CUSTOM_THEME_ID, customAccent)}
-                    className="h-9 px-4 rounded-full bg-th-accent text-th-bg text-xs font-bold hover:opacity-90 transition-opacity"
-                  >
-                    Uygula
-                  </button>
-                </div>
-              </section>
+              <ThemesView
+                themeId={themeId}
+                customAccent={customAccent}
+                selectTheme={selectTheme}
+                layoutMode={layoutMode}
+                selectLayout={selectLayout}
+              />
             )}
 
             {/* SADE SENKRONİZE ŞARKI SÖZLERİ (Çerçevesiz, Scrollbar'sız, Ortalanmış) */}
@@ -3850,12 +3181,41 @@ export default function HeliosApp() {
                         ? sectionTitle
                         : "Son Çalınanlar"}
                     </h2>
+                    {activeView === "home" && hasSearched && lastSearchQueryRef.current && (
+                      <div
+                        className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-[11px] font-medium"
+                        title="Arama kaynağı: Audius'ta bağımsız sanatçıların tam uzunlukta, ücretsiz şarkıları var"
+                      >
+                        {[
+                          ["youtube", "YouTube"],
+                          ["audius", "Audius"],
+                        ].map(([src, label]) => (
+                          <button
+                            key={src}
+                            type="button"
+                            onClick={() => {
+                              if (src === searchSource) return;
+                              setSearchSource(src);
+                              performSearch(lastSearchQueryRef.current, null, null, src);
+                            }}
+                            className={`px-2.5 h-6 rounded-md transition-colors ${
+                              searchSource === src
+                                ? "bg-th-accent/25 text-white"
+                                : "text-th-muted hover:text-white"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {activeView === "home" && hasSearched && (
                       <button
                         type="button"
                         onClick={() => {
                           setSearchQuery("");
                           setHasSearched(false);
+                          lastSearchQueryRef.current = "";
                         }}
                         className="text-xs text-th-muted hover:text-white"
                       >
@@ -4572,7 +3932,7 @@ export default function HeliosApp() {
                 type="button"
                 onClick={async () => {
                   try {
-                    await tauriInvoke("clear_cache");
+                    await tauriInvoke("clear_cache", { keepId: currentTrack?.id || null });
                     refreshCacheInfo();
                     setIsResetModalOpen(false);
                     showToast("Ses önbelleği temizlendi");
@@ -4892,7 +4252,7 @@ export default function HeliosApp() {
           if (!isSeeking) setCurrentTime(t);
           if (Math.abs(t - lastSavedPosRef.current) >= 4) {
             lastSavedPosRef.current = t;
-            persistPlaybackState(t);
+            persistPlaybackState(t, Date.now() - lastDiskSaveRef.current >= 30000);
           }
         }}
         onEnded={async () => {
