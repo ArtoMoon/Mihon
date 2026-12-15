@@ -51,7 +51,13 @@ import {
   AudioLines,
   Download,
   Palette,
+  Globe,
+  ChevronDown,
+  Dices,
+  PanelLeft,
+  PanelTop,
 } from "lucide-react";
+import { GENRE_REGIONS, ALL_GENRES } from "./genres";
 import {
   THEMES,
   CUSTOM_THEME_ID,
@@ -463,6 +469,41 @@ export default function HeliosApp() {
     if (id === CUSTOM_THEME_ID) setCustomAccent(accent);
     applyTheme(theme);
     saveTheme(theme, id === CUSTOM_THEME_ID ? accent : null);
+  }, []);
+
+  // ---- Düzen: sol menü ("sidebar") veya üst çubuk ("navbar") ----
+  const [layoutMode, setLayoutMode] = useState("sidebar");
+  const [navMenu, setNavMenu] = useState(null); // null | "lists" | "more"
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("mihon_layout");
+      if (v === "navbar" || v === "sidebar") setLayoutMode(v);
+    } catch {
+      /* yok say */
+    }
+  }, []);
+  const selectLayout = useCallback((mode) => {
+    setLayoutMode(mode);
+    setNavMenu(null);
+    try {
+      localStorage.setItem("mihon_layout", mode);
+    } catch {
+      /* yok say */
+    }
+  }, []);
+
+  // ---- Dünya müzik türleri ----
+  const [triedGenres, setTriedGenres] = useState(() => new Set());
+  const [genreRegion, setGenreRegion] = useState("all");
+  const [genreFilter, setGenreFilter] = useState("");
+  const [genreNow, setGenreNow] = useState(null); // { genre, tracks, loading, error }
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("mihon_tried_genres") || "[]");
+      if (Array.isArray(saved)) setTriedGenres(new Set(saved));
+    } catch {
+      /* yok say */
+    }
   }, []);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
   const [selectedArtistName, setSelectedArtistName] = useState("");
@@ -979,7 +1020,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.3.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.4.0"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -1638,6 +1679,55 @@ export default function HeliosApp() {
     }
   };
 
+  // Bir türü dene: o türden şarkıları bulup ilkini hemen çalar ve "denendi" olarak işaretler
+  const genreTokenRef = useRef(0);
+  const playGenre = useCallback(
+    async (genre) => {
+      if (!genre) return;
+      const token = ++genreTokenRef.current;
+      setGenreNow({ genre, tracks: [], loading: true, error: "" });
+      // "Şimdi deniyorsun" paneli sayfanın başında: aşağıdan tıklanınca da görünsün
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      setTriedGenres((prev) => {
+        if (prev.has(genre.id)) return prev;
+        const next = new Set(prev);
+        next.add(genre.id);
+        try {
+          localStorage.setItem("mihon_tried_genres", JSON.stringify([...next]));
+        } catch {
+          /* yok say */
+        }
+        return next;
+      });
+      try {
+        const key = `genre_${genre.query.toLowerCase()}`;
+        let list = searchMemoryCache.get(key);
+        if (!list) {
+          const res = await tauriInvoke("search", { query: genre.query });
+          list = Array.isArray(res) ? res : [];
+          searchMemoryCache.set(key, list);
+        }
+        if (token !== genreTokenRef.current) return;
+        setGenreNow({ genre, tracks: list, loading: false, error: list.length ? "" : "Bu tür için şarkı bulunamadı" });
+        if (list.length > 0) {
+          isRadioModeRef.current = false;
+          playTrackAtIndex(list, 0);
+        }
+      } catch (err) {
+        if (token !== genreTokenRef.current) return;
+        setGenreNow({ genre, tracks: [], loading: false, error: String(err?.message || err) });
+      }
+    },
+    [playTrackAtIndex]
+  );
+
+  const playRandomGenre = useCallback(() => {
+    // Önce denenmemiş türlerden seç; hepsi denendiyse herhangi birinden
+    const pool = ALL_GENRES.filter((g) => !triedGenres.has(g.id));
+    const from = pool.length ? pool : ALL_GENRES;
+    playGenre(from[Math.floor(Math.random() * from.length)]);
+  }, [playGenre, triedGenres]);
+
   const mediaKeyDebounceRef = useRef(0);
 
   const triggerMediaAction = useCallback(
@@ -2089,8 +2179,8 @@ export default function HeliosApp() {
     <div className="relative h-screen w-screen overflow-hidden flex flex-col bg-th-bg text-th-fg select-none">
       {/* ===== ANA ALAN: SOL SADE MENÜ + FERAH ORTA SAHNE (SAĞ PANEL YOK) ===== */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
-        {/* 1. SOL SADE KENAR ÇUBUĞU */}
-        {isLeftSidebarOpen ? (
+        {/* 1. SOL SADE KENAR ÇUBUĞU (yalnızca "Kenar Çubuğu" düzeninde) */}
+        {layoutMode !== "sidebar" ? null : isLeftSidebarOpen ? (
           <aside className="w-60 shrink-0 bg-th-bg border-r border-white/[0.07] flex flex-col justify-between px-4 pt-6 pb-4">
             <div className="flex flex-col flex-1 min-h-0">
               {/* Marka & Sürüm */}
@@ -2126,7 +2216,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.3.0"}`}
+                      : `v${updateInfo?.current_version || "2.4.0"}`}
                   </button>
                   <button
                     type="button"
@@ -2225,6 +2315,26 @@ export default function HeliosApp() {
                       {recentTracks.length}
                     </span>
                   )}
+                </button>
+
+                <button
+                  onClick={() => setActiveView("genres")}
+                  className={`w-full flex items-center justify-between px-3 h-11 rounded-[10px] text-sm transition-all ${
+                    activeView === "genres"
+                      ? "bg-th-accent/15 text-white font-semibold"
+                      : "text-th-muted hover:text-white hover:bg-white/[0.04] font-medium"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Globe
+                      size={16}
+                      className={activeView === "genres" ? "text-th-accent" : ""}
+                    />
+                    <span>Türler</span>
+                  </span>
+                  <span className="text-[11px] text-th-muted2">
+                    {triedGenres.size}/{ALL_GENRES.length}
+                  </span>
                 </button>
 
                 <button
@@ -2470,11 +2580,208 @@ export default function HeliosApp() {
 
         {/* 2. FERAH ORTA SAHNE */}
         <main className="flex-1 min-w-0 flex flex-col">
+          {/* Açık bir üst çubuk menüsü varsa dışına tıklayınca kapat */}
+          {navMenu && (
+            <div className="fixed inset-0 z-30" onClick={() => setNavMenu(null)} />
+          )}
           {/* Üst Sade Çubuk */}
           <header
             data-tauri-drag-region
-            className="h-16 px-8 flex items-center justify-between gap-4 shrink-0"
+            className={`h-16 flex items-center justify-between gap-4 shrink-0 ${
+              layoutMode === "navbar"
+                ? "pl-5 pr-3.5 border-b border-white/[0.065] bg-th-surface/55 relative z-40"
+                : "px-8"
+            }`}
           >
+            {/* ÜST ÇUBUK DÜZENİ: marka + sekmeler (sol menü yerine) */}
+            {layoutMode === "navbar" && (
+              <div className="flex items-center gap-4 shrink-0">
+                <div data-tauri-drag-region className="flex items-center gap-2.5 shrink-0">
+                  <div className="w-[30px] h-[30px] rounded-[9px] bg-th-accent flex items-center justify-center text-th-surface">
+                    <AudioLines size={16} strokeWidth={2.6} />
+                  </div>
+                  <span data-tauri-drag-region className="font-display text-xl font-bold tracking-tight text-th-fg">
+                    Mihon
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCheckOrInstallUpdate}
+                    disabled={isCheckingUpdate || isInstallingUpdate}
+                    className={`hidden min-[1300px]:inline text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors ${
+                      updateInfo?.has_update
+                        ? "bg-th-accent/30 text-th-accent-pale animate-pulse"
+                        : "bg-th-accent/15 text-th-accent-soft hover:bg-th-accent/25"
+                    }`}
+                    title="Güncelleme Kontrolü"
+                  >
+                    {updateInfo?.has_update
+                      ? `v${updateInfo.latest_version}`
+                      : `v${updateInfo?.current_version || "2.4.0"}`}
+                  </button>
+                </div>
+
+                <nav className="flex items-center gap-0.5 p-1 rounded-[13px] bg-white/[0.03] border border-white/[0.065]">
+                  {[
+                    {
+                      id: "home",
+                      label: "Ana Sayfa",
+                      icon: Home,
+                      active: activeView === "home",
+                      onClick: () => {
+                        setHasSearched(false);
+                        setSearchQuery("");
+                        setPlaylistFilter("");
+                        setActiveView("home");
+                      },
+                    },
+                    {
+                      id: "ai",
+                      label: "AI Keşif",
+                      icon: Sparkles,
+                      active: activeView === "recommendations",
+                      onClick: (e) => openSimilarRecommendations(currentTrack, e),
+                    },
+                    {
+                      id: "liked",
+                      label: "Beğenilenler",
+                      icon: Heart,
+                      active: activeView === "liked",
+                      count: likedTracks.length,
+                      onClick: () => setActiveView("liked"),
+                    },
+                    {
+                      id: "recent",
+                      label: "Geçmiş",
+                      icon: Clock,
+                      active: activeView === "recent",
+                      onClick: () => setActiveView("recent"),
+                    },
+                    {
+                      id: "genres",
+                      label: "Türler",
+                      icon: Globe,
+                      active: activeView === "genres",
+                      onClick: () => setActiveView("genres"),
+                    },
+                    { id: "lists" },
+                    {
+                      id: "themes",
+                      label: "Temalar",
+                      icon: Palette,
+                      active: activeView === "themes",
+                      onClick: () => setActiveView("themes"),
+                    },
+                  ].map((item) => {
+                    if (item.id === "lists") {
+                      const active = activeView === "playlists" || activeView === "playlist-detail";
+                      return (
+                        <div key="lists" className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setNavMenu(navMenu === "lists" ? null : "lists")}
+                            title="Çalma Listeleri"
+                            className={`h-[34px] px-2.5 rounded-[9px] inline-flex items-center gap-2 text-[13px] whitespace-nowrap transition-colors ${
+                              active || navMenu === "lists"
+                                ? "bg-th-accent/15 text-white font-semibold"
+                                : "text-th-muted hover:text-white hover:bg-white/[0.04] font-medium"
+                            }`}
+                          >
+                            <ListMusic size={16} className={active ? "text-th-accent" : ""} />
+                            <span className={active ? "" : "hidden min-[1300px]:inline"}>Listeler</span>
+                            <ChevronDown size={13} className="opacity-70" />
+                          </button>
+                          {navMenu === "lists" && (
+                            <div className="absolute left-0 top-[calc(100%+10px)] z-50 w-64 p-1.5 rounded-[14px] bg-th-surface/95 backdrop-blur-xl border border-white/10 shadow-2xl">
+                              <div className="flex items-center justify-between px-2 pt-1.5 pb-2">
+                                <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-th-muted2">Listelerim</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNavMenu(null);
+                                    setIsSpotifyModalOpen(true);
+                                  }}
+                                  className="text-th-muted hover:text-emerald-400"
+                                  title="Spotify Listelerimi Aktar"
+                                >
+                                  <Disc3 size={13} />
+                                </button>
+                              </div>
+                              <div className="max-h-72 overflow-y-auto">
+                                {customPlaylists.map((pl) => (
+                                  <button
+                                    key={pl.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setNavMenu(null);
+                                      setPlaylistFilter("");
+                                      setSelectedPlaylistId(pl.id);
+                                      setActiveView("playlist-detail");
+                                    }}
+                                    className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-[13px] text-th-fg2 hover:text-white hover:bg-white/[0.05] text-left"
+                                  >
+                                    <ListMusic size={14} className="text-th-muted shrink-0" />
+                                    <span className="truncate flex-1">{pl.name}</span>
+                                    <span className="text-[11px] text-th-muted2">{pl.tracks.length}</span>
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="h-px bg-white/[0.065] my-1.5 mx-1" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNavMenu(null);
+                                  setActiveView("playlists");
+                                }}
+                                className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-[13px] text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                              >
+                                <ListMusic size={14} />
+                                Tüm Çalma Listeleri
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNavMenu(null);
+                                  setTrackForPlaylistModal(null);
+                                  setNewPlaylistName("");
+                                  setIsCreateModalOpen(true);
+                                }}
+                                className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-[13px] font-semibold text-th-accent-soft hover:bg-white/[0.05]"
+                              >
+                                <Plus size={14} />
+                                Yeni Liste Oluştur
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={item.onClick}
+                        title={item.label}
+                        className={`h-[34px] px-2.5 rounded-[9px] inline-flex items-center gap-2 text-[13px] whitespace-nowrap transition-colors ${
+                          item.active
+                            ? "bg-th-accent/15 text-white font-semibold"
+                            : "text-th-muted hover:text-white hover:bg-white/[0.04] font-medium"
+                        }`}
+                      >
+                        <Icon size={16} className={item.active ? "text-th-accent" : ""} />
+                        <span className={item.active ? "" : "hidden min-[1300px]:inline"}>{item.label}</span>
+                        {item.count > 0 && (
+                          <span className="hidden min-[1480px]:inline-grid place-items-center text-[10px] font-semibold min-w-[18px] h-4 px-1 rounded-full bg-white/[0.06] text-th-muted2">
+                            {item.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -2487,7 +2794,7 @@ export default function HeliosApp() {
                   "Anlık arama sonuçları"
                 );
               }}
-              className="flex items-center gap-2.5 w-full max-w-sm h-9 px-3.5 rounded-[11px] bg-white/[0.04] focus-within:bg-th-surface2 border border-white/[0.065] focus-within:border-th-accent/40 transition-all"
+              className="flex items-center gap-2.5 w-full max-w-sm min-w-[120px] h-9 px-3.5 rounded-[11px] bg-white/[0.04] focus-within:bg-th-surface2 border border-white/[0.065] focus-within:border-th-accent/40 transition-all"
             >
               <Search size={14} className="text-th-muted shrink-0" />
               <input
@@ -2519,7 +2826,7 @@ export default function HeliosApp() {
               )}
             </form>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -2532,7 +2839,7 @@ export default function HeliosApp() {
                 }`}
               >
                 <MicVocal size={13} />
-                <span>Sözler</span>
+                <span className={layoutMode === "navbar" ? "hidden min-[1480px]:inline" : ""}>Sözler</span>
               </button>
 
               <button
@@ -2542,8 +2849,114 @@ export default function HeliosApp() {
                 title="Tam Ekran Modu (F11)"
               >
                 <Maximize2 size={13} />
-                <span>Tam Ekran</span>
+                <span className={layoutMode === "navbar" ? "hidden min-[1480px]:inline" : ""}>Tam Ekran</span>
               </button>
+
+              {layoutMode === "navbar" && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setNavMenu(navMenu === "more" ? null : "more")}
+                    className={`w-8 h-8 rounded-[9px] flex items-center justify-center transition-colors ${
+                      navMenu === "more" ? "bg-white/[0.06] text-white" : "text-th-muted hover:text-white hover:bg-white/[0.06]"
+                    }`}
+                    title="Diğer"
+                  >
+                    <MoreHorizontal size={16} />
+                  </button>
+                  {navMenu === "more" && (
+                    <div className="absolute right-0 top-[calc(100%+10px)] z-50 w-72 p-1.5 rounded-[14px] bg-th-surface/95 backdrop-blur-xl border border-white/10 shadow-2xl text-[13px]">
+                      <div className="px-2 pt-1.5 pb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-th-muted2">Hızlı Tema</div>
+                      <div className="grid grid-cols-9 gap-1.5 px-2 pb-2">
+                        {THEMES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            title={t.name}
+                            onClick={() => selectTheme(t.id)}
+                            className={`aspect-square rounded-full border-2 ${themeId === t.id ? "border-white" : "border-transparent"}`}
+                            style={{
+                              background: `linear-gradient(135deg, ${t.colors.accent} 50%, ${t.colors.surface} 50%)`,
+                              outline: "1px solid rgba(255,255,255,0.12)",
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div className="h-px bg-white/[0.065] my-1.5 mx-1" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !discordEnabled;
+                          setDiscordEnabled(next);
+                          showToast(next ? "Discord Rich Presence aktif" : "Discord Rich Presence kapatıldı");
+                        }}
+                        className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${discordEnabled ? "bg-th-accent" : "bg-white/20"}`} />
+                        Discord RPC
+                        <span className="ml-auto text-[11px] text-th-muted2">{discordEnabled ? "Açık" : "Kapalı"}</span>
+                      </button>
+                      <div className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2" title="Arka planda önceden indirilecek sonraki şarkı sayısı (0 = kapalı)">
+                        <Download size={14} />
+                        Önden indir
+                        <div className="ml-auto flex items-center gap-1">
+                          <button type="button" onClick={() => prefetchCount > 0 && changePrefetchCount(-1)} className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-th-accent/25 font-bold">−</button>
+                          <span className="w-5 text-center font-bold text-white tabular-nums">{prefetchCount}</span>
+                          <button type="button" onClick={() => prefetchCount < 9 && changePrefetchCount(1)} className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-th-accent/25 font-bold">+</button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavMenu(null);
+                          setIsResetModalOpen(true);
+                        }}
+                        className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                      >
+                        <Trash2 size={14} />
+                        Önbelleği Temizle
+                        <span className="ml-auto text-[11px] text-th-muted2">{formatBytes(cacheStats.bytes)}</span>
+                      </button>
+                      <div className="h-px bg-white/[0.065] my-1.5 mx-1" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tauriInvoke("open_external_url", { url: "https://github.com/ArtoMoon/Mihon" }).catch(() =>
+                            window.open("https://github.com/ArtoMoon/Mihon", "_blank")
+                          )
+                        }
+                        className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.04 11.04 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+                        </svg>
+                        GitHub
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tauriInvoke("open_external_url", { url: "https://discord.gg/PXZg8KueSu" }).catch(() =>
+                            window.open("https://discord.gg/PXZg8KueSu", "_blank")
+                          )
+                        }
+                        className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                      >
+                        <Sparkles size={14} />
+                        Öneri &amp; Destek (Discord)
+                      </button>
+                      <div className="h-px bg-white/[0.065] my-1.5 mx-1" />
+                      <button
+                        type="button"
+                        onClick={() => selectLayout("sidebar")}
+                        className="w-full h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-th-fg2 hover:text-white hover:bg-white/[0.05]"
+                      >
+                        <PanelLeft size={14} />
+                        Kenar çubuğu düzenine dön
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex items-center gap-0.5 pl-2 ml-1 border-l border-white/[0.065]">
                 <button
@@ -2984,15 +3397,279 @@ export default function HeliosApp() {
               </section>
             )}
 
+            {/* DÜNYA MÜZİK TÜRLERİ */}
+            {activeView === "genres" && (() => {
+              const q = genreFilter.trim().toLocaleLowerCase("tr");
+              const regions = GENRE_REGIONS.filter((reg) => genreRegion === "all" || reg.id === genreRegion)
+                .map((reg) => ({
+                  ...reg,
+                  genres: q ? reg.genres.filter((g) => g.name.toLocaleLowerCase("tr").includes(q)) : reg.genres,
+                }))
+                .filter((reg) => reg.genres.length > 0);
+              const triedPct = Math.round((triedGenres.size / ALL_GENRES.length) * 100);
+              return (
+                <section className="space-y-6">
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <h1 className="font-display tracking-tight text-xl font-bold text-white flex items-center gap-2">
+                        <Globe size={20} className="text-th-accent" />
+                        Dünya Müzik Türleri
+                      </h1>
+                      <p className="text-xs text-th-muted mt-1">
+                        {ALL_GENRES.length} tür, {GENRE_REGIONS.length} bölge. Bir türe tıkla, hemen çalmaya başlasın.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="w-44">
+                        <div className="flex justify-between text-[11px] text-th-muted mb-1">
+                          <span>Denenen</span>
+                          <span className="text-white font-semibold tabular-nums">
+                            {triedGenres.size}/{ALL_GENRES.length}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div className="h-full rounded-full bg-th-accent transition-all" style={{ width: `${triedPct}%` }} />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={playRandomGenre}
+                        className="h-9 px-4 rounded-full bg-th-accent text-th-bg text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                        title="Henüz denemediğin rastgele bir tür çal"
+                      >
+                        <Dices size={15} />
+                        Rastgele Tür
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Şu an denenen tür */}
+                  {genreNow && (
+                    <div className="rounded-2xl border border-th-accent/30 bg-th-accent/[0.06] p-4">
+                      <div className="flex items-center justify-between gap-3 mb-3">
+                        <div className="min-w-0">
+                          <div className="text-[11px] uppercase tracking-[0.08em] text-th-accent-soft font-semibold">Şimdi deniyorsun</div>
+                          <div className="text-lg font-bold text-white truncate">{genreNow.genre.name}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={playRandomGenre}
+                            className="h-8 px-3 rounded-full border border-white/15 text-xs font-semibold text-white hover:bg-white/[0.06] inline-flex items-center gap-1.5"
+                          >
+                            <Dices size={13} />
+                            Başka Tür
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGenreNow(null)}
+                            className="w-8 h-8 rounded-full text-th-muted hover:text-white hover:bg-white/[0.06] flex items-center justify-center"
+                            title="Kapat"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      {genreNow.loading ? (
+                        <div className="py-4 flex items-center gap-2 text-sm text-th-muted">
+                          <Loader2 size={16} className="animate-spin text-th-accent" />
+                          Şarkılar aranıyor...
+                        </div>
+                      ) : genreNow.error ? (
+                        <div className="py-2 text-sm text-rose-300">{genreNow.error}</div>
+                      ) : (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-1">
+                          {genreNow.tracks.slice(0, 10).map((t, i) => {
+                            const isCurrent = currentTrack?.id === t.id;
+                            return (
+                              <button
+                                key={`${t.id}_${i}`}
+                                type="button"
+                                onClick={() => playTrackAtIndex(genreNow.tracks, i)}
+                                className={`flex items-center gap-3 px-2 py-1.5 rounded-lg text-left transition-colors ${
+                                  isCurrent ? "bg-th-accent/15" : "hover:bg-white/[0.05]"
+                                }`}
+                              >
+                                <span className={`w-5 text-center text-xs tabular-nums ${isCurrent ? "text-th-accent" : "text-th-muted2"}`}>
+                                  {isCurrent ? <AudioLines size={13} className="inline" /> : i + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className={`text-[13px] font-semibold truncate ${isCurrent ? "text-th-accent" : "text-white"}`}>{t.title}</div>
+                                  <div className="text-[11px] text-th-muted truncate">{t.artist}</div>
+                                </div>
+                                <span className="text-[11px] text-th-muted2 tabular-nums">{t.duration}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bölge filtresi + arama */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[{ id: "all", name: "Tümü", hue: null }, ...GENRE_REGIONS].map((reg) => (
+                      <button
+                        key={reg.id}
+                        type="button"
+                        onClick={() => setGenreRegion(reg.id)}
+                        className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${
+                          genreRegion === reg.id
+                            ? "bg-th-accent/20 border-th-accent/50 text-white"
+                            : "border-white/10 text-th-muted hover:text-white hover:border-white/25"
+                        }`}
+                      >
+                        {reg.name}
+                      </button>
+                    ))}
+                    <div className="ml-auto flex items-center gap-2 h-8 px-3 rounded-full bg-white/[0.04] border border-white/[0.065] focus-within:border-th-accent/40 w-56">
+                      <Search size={13} className="text-th-muted shrink-0" />
+                      <input
+                        value={genreFilter}
+                        onChange={(e) => setGenreFilter(e.target.value)}
+                        placeholder="Tür ara..."
+                        className="w-full bg-transparent text-xs text-th-fg placeholder:text-th-muted2 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {regions.length === 0 && (
+                    <div className="py-16 text-center text-sm text-th-muted">“{genreFilter}” ile eşleşen tür yok</div>
+                  )}
+
+                  {regions.map((reg) => {
+                    const tried = reg.genres.filter((g) => triedGenres.has(g.id)).length;
+                    return (
+                      <div key={reg.id} className="space-y-3">
+                        <div className="flex items-baseline gap-2">
+                          <h2 className="text-base font-semibold text-white">{reg.name}</h2>
+                          <span className="text-[11px] text-th-muted2 tabular-nums">
+                            {tried}/{reg.genres.length} denendi
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2.5">
+                          {reg.genres.map((g, gi) => {
+                            const isTried = triedGenres.has(g.id);
+                            const isNow = genreNow?.genre?.id === g.id;
+                            const hue = (reg.hue + gi * 9) % 360;
+                            return (
+                              <button
+                                key={g.id}
+                                type="button"
+                                onClick={() => playGenre(g)}
+                                className={`group relative h-16 rounded-xl px-3 text-left overflow-hidden border transition-all hover:-translate-y-0.5 ${
+                                  isNow ? "border-white/60 ring-2 ring-white/30" : "border-white/[0.08] hover:border-white/25"
+                                }`}
+                                style={{
+                                  background: `linear-gradient(135deg, hsl(${hue} 70% 45% / 0.55), hsl(${(hue + 40) % 360} 60% 25% / 0.35))`,
+                                }}
+                              >
+                                <span className="relative z-10 block text-[13px] font-bold text-white leading-tight pr-5">
+                                  {g.name}
+                                </span>
+                                {isTried && (
+                                  <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-white/90 text-black flex items-center justify-center" title="Denendi">
+                                    <Check size={10} strokeWidth={3} />
+                                  </span>
+                                )}
+                                <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-white text-black flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                  {isNow && genreNow?.loading ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </section>
+              );
+            })()}
+
             {/* TEMALAR */}
             {activeView === "themes" && (
               <section className="space-y-6">
                 <div>
                   <h1 className="font-display tracking-tight text-xl font-bold text-white">Temalar</h1>
                   <p className="text-xs text-th-muted mt-1">
-                    Uygulamanın renklerini seç. Seçimin kaydedilir ve hemen uygulanır.
+                    Uygulamanın düzenini ve renklerini seç. Seçimin kaydedilir ve hemen uygulanır.
                   </p>
                 </div>
+
+                {/* Düzen seçimi */}
+                <div className="space-y-3">
+                  <h2 className="text-sm font-semibold text-white">Düzen</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+                    {[
+                      { id: "sidebar", name: "Kenar Çubuğu", desc: "Menü solda, dikey liste", icon: PanelLeft },
+                      { id: "navbar", name: "Üst Çubuk", desc: "Menü üstte sekmeler halinde, içerik tam genişlik", icon: PanelTop },
+                    ].map((opt) => {
+                      const active = layoutMode === opt.id;
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => selectLayout(opt.id)}
+                          className={`text-left rounded-2xl overflow-hidden border transition-all ${
+                            active ? "border-th-accent ring-2 ring-th-accent/40" : "border-white/10 hover:border-white/25"
+                          }`}
+                        >
+                          {/* Düzen önizlemesi */}
+                          <div className="h-28 bg-th-bg p-2.5">
+                            {opt.id === "sidebar" ? (
+                              <div className="h-full flex gap-2">
+                                <div className="w-1/4 rounded-md bg-th-surface p-1.5 space-y-1.5">
+                                  <div className="h-1.5 rounded-full w-3/4 bg-th-accent" />
+                                  <div className="h-1.5 rounded-full w-2/3 bg-th-muted/50" />
+                                  <div className="h-1.5 rounded-full w-2/3 bg-th-muted/50" />
+                                  <div className="h-1.5 rounded-full w-1/2 bg-th-muted/50" />
+                                </div>
+                                <div className="flex-1 flex flex-col gap-1.5">
+                                  <div className="h-3 rounded bg-white/[0.04]" />
+                                  <div className="flex-1 grid grid-cols-3 gap-1.5">
+                                    <div className="rounded bg-th-surface2" />
+                                    <div className="rounded bg-th-surface2" />
+                                    <div className="rounded bg-th-surface2" />
+                                  </div>
+                                  <div className="h-3 rounded bg-th-surface" />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="h-full flex flex-col gap-1.5">
+                                <div className="h-4 rounded-md bg-th-surface flex items-center gap-1 px-1.5">
+                                  <div className="w-2 h-2 rounded-sm bg-th-accent" />
+                                  <div className="h-1.5 w-6 rounded-full bg-th-accent/60" />
+                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
+                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
+                                  <div className="h-1.5 w-4 rounded-full bg-th-muted/50" />
+                                  <div className="ml-auto h-1.5 w-8 rounded-full bg-white/10" />
+                                </div>
+                                <div className="flex-1 grid grid-cols-4 gap-1.5">
+                                  <div className="rounded bg-th-surface2" />
+                                  <div className="rounded bg-th-surface2" />
+                                  <div className="rounded bg-th-surface2" />
+                                  <div className="rounded bg-th-surface2" />
+                                </div>
+                                <div className="h-3 rounded bg-th-surface" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="px-3 py-2.5 flex items-center gap-2.5 bg-white/[0.03]">
+                            <Icon size={15} className={active ? "text-th-accent" : "text-th-muted"} />
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-semibold text-white">{opt.name}</div>
+                              <div className="text-[11px] text-th-muted truncate">{opt.desc}</div>
+                            </div>
+                            {active && <Check size={15} className="text-th-accent" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <h2 className="text-sm font-semibold text-white -mb-2">Renk</h2>
 
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
                   {THEMES.map((t) => {
@@ -3134,6 +3811,7 @@ export default function HeliosApp() {
             {activeView !== "playlists" &&
               activeView !== "lyrics" &&
               activeView !== "themes" &&
+              activeView !== "genres" &&
               !(activeView === "home" && !hasSearched && visibleTrackList.length === 0) && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between gap-4">

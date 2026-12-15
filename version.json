@@ -1,6 +1,6 @@
 {
-  "version": "2.3.0",
+  "version": "2.4.0",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.3.0 — Themes page with 9 color themes and a custom color, background pre-download of upcoming songs, and a fix for songs randomly stopping by themselves"
+  "notes": "Mihon v2.4.0 — New top bar (navbar) layout option on the Themes page and a World Music Genres page with 251 genres to try"
 }
