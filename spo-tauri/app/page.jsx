@@ -69,7 +69,13 @@ import {
   saveTheme,
 } from "./themes";
 import { useMihonSync } from "./sync/useMihonSync";
-import { DevicesButton, BothPlayingBanner } from "./sync/DevicesPanel";
+import { DevicesButton, BothPlayingBanner, RemoteBar, DeviceChip } from "./sync/DevicesPanel";
+
+/** Karşı cihaza gönderilecek sıra: çalanın çevresinden makul bir dilim. */
+function packQueue(list, index, extra = {}) {
+  const start = Math.max(0, index - 20);
+  return { ...extra, queue: list.slice(start, index + 80), index: index - start };
+}
 
 const SYNC_THEME = {
   accentText: "text-th-accent",
@@ -314,6 +320,16 @@ export default function HeliosApp() {
 
   const libraryLoadedRef = useRef(false);
   const [libraryReady, setLibraryReady] = useState(false);
+  // Çalma cihazı karşı cihazsa çalma işlemleri oraya yönlendirilir (bu cihaz kumanda olur).
+  const remoteCtlRef = useRef(null);
+  const syncRef = useRef(null);
+  const execRemoteRef = useRef(false);
+  const redirectToPeer = (action, extra) => {
+    const r = remoteCtlRef.current;
+    if (!r || execRemoteRef.current) return false;
+    r.sendCommand(action, extra);
+    return true;
+  };
   const lastSavedPosRef = useRef(0);
   const lastDiskSaveRef = useRef(0);
   const searchTokenRef = useRef(0);
@@ -795,9 +811,11 @@ export default function HeliosApp() {
 
   // Şarkıyı Oynat (Sıranın sonuna yaklaşıldığında otomatik olarak benzer şarkılarla sırayı uzatır)
   const playTrackAtIndex = useCallback(
-    async (targetQueue, index) => {
+    async (targetQueue, index, startAt = 0) => {
       const track = targetQueue[index];
-      if (!track || !audioRef.current) return;
+      if (!track) return;
+      if (redirectToPeer("play_queue", packQueue(targetQueue, index))) return;
+      if (!audioRef.current) return;
 
       const token = ++loadTokenRef.current;
       const audio = audioRef.current;
@@ -830,6 +848,7 @@ export default function HeliosApp() {
         audio.src = toAssetUrl(localPath);
         audio.playbackRate = playbackRate;
         applyAudioSettings();
+        if (startAt > 0) audio.currentTime = startAt;
         await audio.play();
         consecutiveFailRef.current = 0;
         setIsPlaying(true);
@@ -970,6 +989,7 @@ export default function HeliosApp() {
   // Sonraki / Önceki Şarkı (Liste bittiğinde veya İleri tuşuna basıldığında Sonsuz Benzer Tür Radyosu devreye girer)
   const handleNext = useCallback(
     async (userInitiated = true) => {
+      if (userInitiated && redirectToPeer("next")) return;
       if (!queue.length) return;
       if (shuffle && queue.length > 1) {
         // Önceden planlanıp arka planda indirilmiş rastgele şarkıyı kullan (beklemeden çalar)
@@ -1049,6 +1069,7 @@ export default function HeliosApp() {
   );
 
   const handlePrev = useCallback(() => {
+    if (redirectToPeer("prev")) return;
     const audio = audioRef.current;
     // Şarkının 3. saniyesinden sonra "önceki" her zaman önce şarkıyı baştan başlatır
     // (kuyrukta birden çok şarkı olsa bile); ikinci basış önceki şarkıya geçer.
@@ -1083,6 +1104,7 @@ export default function HeliosApp() {
   }, [queue, queueIndex, currentTrack, displayedTracks, recentTracks, playTrackAtIndex]);
 
   const togglePlayPause = useCallback(async () => {
+    if (redirectToPeer(remoteCtlRef.current?.peerState?.playing ? "pause" : "play")) return;
     const audio = audioRef.current;
     if (!audio) return;
     if (!currentTrack) {
@@ -1174,6 +1196,7 @@ export default function HeliosApp() {
   // İleri / Geri Sarma (Bar'dan anlık veya +-10sn)
   const seekToSeconds = useCallback(
     (targetSec) => {
+      if (redirectToPeer("seek", { position: targetSec })) return;
       const audio = audioRef.current;
       if (!audio || !audio.src) return;
       const maxDur = duration || audio.duration || currentTrack?.duration_sec || 0;
@@ -1423,22 +1446,46 @@ export default function HeliosApp() {
 
   // Telefondan gelen uzaktan komutlar (çal / durdur / sonraki / önceki)
   const handleRemoteCommand = useCallback(
-    (action) => {
-      const audio = audioRef.current;
-      const playingNow = Boolean(audio && audio.src && !audio.paused);
-      if (action === "pause") {
-        if (playingNow) audio.pause();
-      } else if (action === "play") {
-        if (!playingNow) togglePlayPause();
-      } else if (action === "toggle") {
-        togglePlayPause();
-      } else if (action === "next") {
-        handleNext(true);
-      } else if (action === "prev") {
-        handlePrev();
+    (action, cmd = {}) => {
+      execRemoteRef.current = true;
+      try {
+        const audio = audioRef.current;
+        const playingNow = Boolean(audio && audio.src && !audio.paused);
+        if (action === "pause") {
+          if (playingNow) audio.pause();
+        } else if (action === "play") {
+          if (!playingNow) togglePlayPause();
+        } else if (action === "toggle") {
+          togglePlayPause();
+        } else if (action === "next") {
+          handleNext(true);
+        } else if (action === "prev") {
+          handlePrev();
+        } else if (action === "seek") {
+          const p = Number(cmd.position);
+          if (Number.isFinite(p)) seekToSeconds(p);
+        } else if (action === "play_queue") {
+          // Karşı cihaz bu cihazda bir şarkı/sıra başlatıyor (veya çalanı buraya aktarıyor).
+          if (Array.isArray(cmd.queue) && cmd.queue[cmd.index]) {
+            syncRef.current?.setTarget("local");
+            playTrackAtIndex(cmd.queue, cmd.index, Number(cmd.position) || 0);
+          }
+        } else if (action === "handoff") {
+          // Karşı cihaz çalanı kendine istiyor: sırayı ve konumu gönder, burada durdur.
+          if (currentTrack && queue.length) {
+            const pos = audio?.currentTime || currentTime || 0;
+            syncRef.current?.sendCommand(
+              "play_queue",
+              packQueue(queue, Math.max(0, queueIndex), { position: pos })
+            );
+          }
+          if (playingNow) audio.pause();
+        }
+      } finally {
+        execRemoteRef.current = false;
       }
     },
-    [togglePlayPause, handleNext, handlePrev]
+    [togglePlayPause, handleNext, handlePrev, seekToSeconds, playTrackAtIndex, currentTrack, queue, queueIndex, currentTime]
   );
 
   const deviceSync = useMihonSync({
@@ -1456,6 +1503,43 @@ export default function HeliosApp() {
     libraryReady,
     notify: showToast,
   });
+
+  syncRef.current = deviceSync;
+  remoteCtlRef.current = deviceSync.remoteActive ? deviceSync : null;
+
+  // Karşı cihaz çalma cihazı olunca burada çalanı durdur.
+  useEffect(() => {
+    if (deviceSync.remoteActive && audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+  }, [deviceSync.remoteActive]);
+
+  const transferToPeer = useCallback(
+    ({ onlyIfPlaying = false } = {}) => {
+      const s = syncRef.current;
+      if (!s?.peerOnline) return;
+      const audio = audioRef.current;
+      const playingNow = Boolean(audio && audio.src && !audio.paused);
+      if (currentTrack && queue.length && (playingNow || !onlyIfPlaying)) {
+        s.sendCommand(
+          "play_queue",
+          packQueue(queue, Math.max(0, queueIndex), { position: audio?.currentTime || currentTime || 0 })
+        );
+      }
+      if (playingNow) audio.pause();
+      s.setTarget("peer");
+    },
+    [currentTrack, queue, queueIndex, currentTime]
+  );
+
+  const transferHere = useCallback(() => {
+    const s = syncRef.current;
+    if (!s) return;
+    s.setTarget("local");
+    if (s.peerOnline && s.peerState?.track) s.sendCommand("handoff");
+  }, []);
+
+  const syncTransfer = { toPeer: transferToPeer, here: transferHere, hasLocalTrack: Boolean(currentTrack) };
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -3468,6 +3552,13 @@ export default function HeliosApp() {
 
       {/* ===== MİNİMAL ALT OYNATICI ÇUBUĞU ===== */}
       <footer className="relative z-20 h-[92px] px-7 bg-th-bg/95 border-t border-white/[0.07] backdrop-blur-2xl grid grid-cols-3 items-center gap-6 shrink-0">
+        <RemoteBar
+          sync={deviceSync}
+          role="pc"
+          theme={SYNC_THEME}
+          transfer={syncTransfer}
+          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-[min(560px,90%)] shadow-2xl shadow-black/60"
+        />
         <BothPlayingBanner
           sync={deviceSync}
           role="pc"
@@ -3640,7 +3731,7 @@ export default function HeliosApp() {
 
         {/* Sağ: Cihazlar, Hız, Sözler, Ses, Tam Ekran */}
         <div className="flex items-center justify-end gap-2.5">
-          <DevicesButton sync={deviceSync} role="pc" theme={SYNC_THEME} placement="up" />
+          <DevicesButton sync={deviceSync} role="pc" theme={SYNC_THEME} placement="up" transfer={syncTransfer} />
 
           <button
             onClick={cyclePlaybackSpeed}
