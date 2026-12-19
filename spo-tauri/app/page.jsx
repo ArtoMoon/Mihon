@@ -703,7 +703,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.5.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.6.0"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -2003,7 +2003,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.5.0"}`}
+                      : `v${updateInfo?.current_version || "2.6.0"}`}
                   </button>
                   <button
                     type="button"
@@ -2420,7 +2420,7 @@ export default function HeliosApp() {
                   >
                     {updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.5.0"}`}
+                      : `v${updateInfo?.current_version || "2.6.0"}`}
                   </button>
                 </div>
 

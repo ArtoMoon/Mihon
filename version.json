@@ -1,6 +1,6 @@
 {
-  "version": "2.5.0",
+  "version": "2.6.0",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.5.0 — Audius as a second music source and backup for songs YouTube won't serve, media keys no longer taken from other apps, and several playback fixes"
+  "notes": "Mihon v2.6.0 — phone ↔ PC sync: see and control what's playing on the other device, pick which device plays, move playback between them, and sync playlists (same Wi-Fi or over the internet with a pairing code)"
 }
