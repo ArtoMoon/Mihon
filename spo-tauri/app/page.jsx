@@ -703,7 +703,7 @@ export default function HeliosApp() {
         setUpdateError("");
         setIsUpdateModalOpen(true);
       } else {
-        showToast(`Mihon güncel (v${info?.current_version || "2.6.0"})`);
+        showToast(`Mihon güncel (v${info?.current_version || "2.6.1"})`);
       }
     } catch (err) {
       showToast(`Güncelleme kontrolü başarısız: ${err?.message || err}`, true);
@@ -2003,7 +2003,7 @@ export default function HeliosApp() {
                       ? "..."
                       : updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.6.0"}`}
+                      : `v${updateInfo?.current_version || "2.6.1"}`}
                   </button>
                   <button
                     type="button"
@@ -2420,7 +2420,7 @@ export default function HeliosApp() {
                   >
                     {updateInfo?.has_update
                       ? `v${updateInfo.latest_version}`
-                      : `v${updateInfo?.current_version || "2.6.0"}`}
+                      : `v${updateInfo?.current_version || "2.6.1"}`}
                   </button>
                 </div>
 
@@ -3557,7 +3557,7 @@ export default function HeliosApp() {
           role="pc"
           theme={SYNC_THEME}
           transfer={syncTransfer}
-          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-[min(560px,90%)] shadow-2xl shadow-black/60"
+          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-[min(560px,90%)] rounded-2xl shadow-2xl shadow-black/60"
         />
         <BothPlayingBanner
           sync={deviceSync}

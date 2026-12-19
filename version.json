@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0",
+  "version": "2.6.1",
   "download_url": "https://github.com/ArtoMoon/Mihon/releases/latest/download/Mihon_Setup.exe",
   "release_url": "https://github.com/ArtoMoon/Mihon/releases/latest",
-  "notes": "Mihon v2.6.0 — phone ↔ PC sync: see and control what's playing on the other device, pick which device plays, move playback between them, and sync playlists (same Wi-Fi or over the internet with a pairing code)"
+  "notes": "Mihon v2.6.1 — fixes the player bar and devices panel sliding off-screen while the phone is the playback device"
 }
