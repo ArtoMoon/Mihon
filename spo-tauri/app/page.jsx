@@ -68,6 +68,14 @@ import {
   resolveTheme,
   saveTheme,
 } from "./themes";
+import { useMihonSync } from "./sync/useMihonSync";
+import { DevicesButton, BothPlayingBanner } from "./sync/DevicesPanel";
+
+const SYNC_THEME = {
+  accentText: "text-th-accent",
+  accentBg: "bg-th-accent",
+  panelBg: "bg-th-surface2",
+};
 
 import {
   COLLECTIONS,
@@ -305,6 +313,7 @@ export default function HeliosApp() {
   }, [toastMessage]);
 
   const libraryLoadedRef = useRef(false);
+  const [libraryReady, setLibraryReady] = useState(false);
   const lastSavedPosRef = useRef(0);
   const lastDiskSaveRef = useRef(0);
   const searchTokenRef = useRef(0);
@@ -410,6 +419,7 @@ export default function HeliosApp() {
         /* ignore */
       } finally {
         libraryLoadedRef.current = true;
+        setLibraryReady(true);
       }
     })();
   }, []);
@@ -1410,6 +1420,42 @@ export default function HeliosApp() {
     },
     [handleNext, handlePrev, togglePlayPause]
   );
+
+  // Telefondan gelen uzaktan komutlar (çal / durdur / sonraki / önceki)
+  const handleRemoteCommand = useCallback(
+    (action) => {
+      const audio = audioRef.current;
+      const playingNow = Boolean(audio && audio.src && !audio.paused);
+      if (action === "pause") {
+        if (playingNow) audio.pause();
+      } else if (action === "play") {
+        if (!playingNow) togglePlayPause();
+      } else if (action === "toggle") {
+        togglePlayPause();
+      } else if (action === "next") {
+        handleNext(true);
+      } else if (action === "prev") {
+        handlePrev();
+      }
+    },
+    [togglePlayPause, handleNext, handlePrev]
+  );
+
+  const deviceSync = useMihonSync({
+    role: "pc",
+    deviceName: "PC",
+    currentTrack,
+    isPlaying,
+    getProgress: () => ({
+      position: audioRef.current?.currentTime || currentTime || 0,
+      duration: duration || audioRef.current?.duration || 0,
+    }),
+    onCommand: handleRemoteCommand,
+    playlists: customPlaylists,
+    setPlaylists: saveCustomPlaylists,
+    libraryReady,
+    notify: showToast,
+  });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -3422,6 +3468,13 @@ export default function HeliosApp() {
 
       {/* ===== MİNİMAL ALT OYNATICI ÇUBUĞU ===== */}
       <footer className="relative z-20 h-[92px] px-7 bg-th-bg/95 border-t border-white/[0.07] backdrop-blur-2xl grid grid-cols-3 items-center gap-6 shrink-0">
+        <BothPlayingBanner
+          sync={deviceSync}
+          role="pc"
+          theme={SYNC_THEME}
+          onPauseHere={() => audioRef.current?.pause()}
+          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-[min(560px,90%)] shadow-2xl shadow-black/60"
+        />
         {/* Sol: Çalan Parça */}
         <div className="flex items-center gap-3.5 min-w-0">
           <TrackArtwork
@@ -3585,8 +3638,10 @@ export default function HeliosApp() {
           </div>
         </div>
 
-        {/* Sağ: Hız, Sözler, Ses, Tam Ekran */}
+        {/* Sağ: Cihazlar, Hız, Sözler, Ses, Tam Ekran */}
         <div className="flex items-center justify-end gap-2.5">
+          <DevicesButton sync={deviceSync} role="pc" theme={SYNC_THEME} placement="up" />
+
           <button
             onClick={cyclePlaybackSpeed}
             className={`text-[11px] font-semibold px-2 py-1 rounded-md border transition-colors ${

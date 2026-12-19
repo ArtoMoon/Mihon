@@ -3,6 +3,7 @@ mod audius;
 mod discord;
 mod music;
 mod spotify;
+mod sync;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -1584,6 +1585,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             eprintln!("[Mihon] Setup started");
+            sync::start();
             #[cfg(target_os = "windows")]
             start_windows_media_key_poller(app.handle().clone());
 
@@ -1627,7 +1629,8 @@ pub fn run() {
             check_for_updates,
             install_update,
             download_and_install_update,
-            fetch_lyrics
+            fetch_lyrics,
+            sync::sync_exchange
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
